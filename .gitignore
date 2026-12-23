@@ -55,3 +55,22 @@ CodeCoverage/
 *.VisualState.xml
 TestResult.xml
 nunit-*.xml
+
+# Databases & local app settings
+*.db
+*.db-shm
+*.db-wal
+appsettings.Development.json
+
+# Angular / Node
+node_modules/
+dist/
+.angular/
+tmp/
+out-tsc/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+coverage/
+
