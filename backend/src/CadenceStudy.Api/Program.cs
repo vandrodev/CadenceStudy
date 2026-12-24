@@ -1,4 +1,9 @@
 using CadenceStudy.Api.Domain.Providers;
+using CadenceStudy.Api.Features.Reviews.GenerateTopicQuiz;
+using CadenceStudy.Api.Features.Reviews.GetDailyQueue;
+using CadenceStudy.Api.Features.Reviews.SubmitReview;
+using CadenceStudy.Api.Features.StudyPlans.CreateStudyPlan;
+using CadenceStudy.Api.Features.StudyPlans.ListStudyPlans;
 using CadenceStudy.Api.Infrastructure.Ai;
 using CadenceStudy.Api.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -32,6 +37,12 @@ builder.Services.AddSingleton<MockAiStudyProvider>();
 builder.Services.AddScoped<OpenAiCompatibleStudyProvider>();
 builder.Services.AddScoped<IAiStudyProvider, RoutingAiStudyProvider>();
 
+builder.Services.AddScoped<CreateStudyPlanHandler>();
+builder.Services.AddScoped<ListStudyPlansHandler>();
+builder.Services.AddScoped<GetDailyQueueHandler>();
+builder.Services.AddScoped<GenerateTopicQuizHandler>();
+builder.Services.AddScoped<SubmitReviewHandler>();
+
 builder.Services.AddCors(options =>
 {
     options.AddPolicy(angularCorsPolicy, policy =>
@@ -64,5 +75,11 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 app.UseCors(angularCorsPolicy);
+
+app.MapCreateStudyPlan();
+app.MapListStudyPlans();
+app.MapGetDailyQueue();
+app.MapGenerateTopicQuiz();
+app.MapSubmitReview();
 
 app.Run();
