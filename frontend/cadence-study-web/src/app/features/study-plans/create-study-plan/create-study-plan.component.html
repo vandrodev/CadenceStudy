@@ -1,0 +1,140 @@
+<section class="page-header">
+  <div>
+    <a routerLink="/" class="back-link">&larr; Back to Dashboard</a>
+    <h1>Create Study Plan</h1>
+    <p class="page-subtitle">
+      Generate a structured spaced-repetition syllabus or supply your own topics.
+    </p>
+  </div>
+</section>
+
+<form [formGroup]="form" (ngSubmit)="submit()" class="plan-form card">
+  @if (errorMessages().length > 0) {
+    <div class="alert alert-error" role="alert">
+      <strong>Could not create study plan:</strong>
+      <ul class="error-list">
+        @for (msg of errorMessages(); track msg) {
+          <li>{{ msg }}</li>
+        }
+      </ul>
+    </div>
+  }
+
+  <div class="form-field">
+    <label for="plan-title">Title</label>
+    <input
+      id="plan-title"
+      type="text"
+      formControlName="title"
+      placeholder="e.g., Distributed Systems Foundations"
+    />
+    @if (form.controls.title.touched && form.controls.title.invalid) {
+      <span class="field-error">Title is required (max 160 characters).</span>
+    }
+  </div>
+
+  <div class="form-field">
+    <label for="subject-prompt">Subject Prompt</label>
+    <textarea
+      id="subject-prompt"
+      rows="3"
+      formControlName="subjectPrompt"
+      placeholder="Describe what you want to learn, your current level, and key focus areas..."
+    ></textarea>
+    @if (form.controls.subjectPrompt.touched && form.controls.subjectPrompt.invalid) {
+      <span class="field-error">Subject prompt is required.</span>
+    }
+  </div>
+
+  <div class="form-grid">
+    <div class="form-field">
+      <label for="target-deadline">Target Deadline</label>
+      <input id="target-deadline" type="date" formControlName="targetDeadline" />
+      <span class="field-hint">Intervals will be clamped so reviews fit before this date.</span>
+    </div>
+
+    <div class="form-field">
+      <label for="daily-review-cap">Daily Review Cap</label>
+      <input
+        id="daily-review-cap"
+        type="number"
+        min="1"
+        max="100"
+        formControlName="dailyReviewCap"
+      />
+      <span class="field-hint">Maximum topics queued per day.</span>
+    </div>
+
+    <div class="form-field">
+      <label for="max-topics">Max Topics</label>
+      <input id="max-topics" type="number" min="1" max="30" formControlName="maxTopics" />
+      <span class="field-hint">Used when generating topics with AI.</span>
+    </div>
+  </div>
+
+  <div class="manual-toggle">
+    <label class="checkbox-label">
+      <input
+        type="checkbox"
+        [checked]="useManualTopics()"
+        (change)="toggleManualTopics($any($event.target).checked)"
+      />
+      <span>Enter manual topics instead of AI generation</span>
+    </label>
+  </div>
+
+  @if (useManualTopics()) {
+    <div class="manual-topics-section" formArrayName="manualTopics">
+      <div class="section-header">
+        <h2>Manual Topics</h2>
+        <button type="button" class="btn btn-secondary" (click)="addManualTopic()">
+          + Add Topic
+        </button>
+      </div>
+
+      @for (topic of manualTopicsArray.controls; track $index) {
+        <div class="manual-topic-row" [formGroupName]="$index">
+          <div class="topic-fields">
+            <div class="form-field">
+              <label [for]="'topic-title-' + $index">Topic {{ $index + 1 }} Title</label>
+              <input
+                [id]="'topic-title-' + $index"
+                type="text"
+                formControlName="title"
+                placeholder="e.g., Consensus & Raft"
+              />
+            </div>
+            <div class="form-field">
+              <label [for]="'topic-summary-' + $index">Summary</label>
+              <input
+                [id]="'topic-summary-' + $index"
+                type="text"
+                formControlName="summary"
+                placeholder="Key concepts to review for this topic..."
+              />
+            </div>
+          </div>
+          <button
+            type="button"
+            class="btn btn-danger-outline"
+            [disabled]="manualTopicsArray.length <= 1"
+            (click)="removeManualTopic($index)"
+          >
+            Remove
+          </button>
+        </div>
+      }
+    </div>
+  }
+
+  <div class="form-actions">
+    <a routerLink="/" class="btn btn-secondary">Cancel</a>
+    <button type="submit" class="btn btn-primary" [disabled]="isSubmitting()">
+      @if (isSubmitting()) {
+        {{ useManualTopics() ? 'Creating Plan...' : 'Generating Topics...' }}
+      } @else {
+        Create Study Plan
+      }
+    </button>
+  </div>
+</form>

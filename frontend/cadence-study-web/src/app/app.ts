@@ -1,12 +1,25 @@
-import { Component, signal } from '@angular/core';
-import { RouterOutlet } from '@angular/router';
+import { Component, inject, signal } from '@angular/core';
+import { RouterLink, RouterOutlet } from '@angular/router';
+import { AiConfigService } from './core/ai-config/ai-config.service';
+import { AiSettingsModalComponent } from './shared/ai-settings-modal/ai-settings-modal.component';
 
 @Component({
-  imports: [RouterOutlet],
   selector: 'app-root',
-  styleUrl: './app.scss',
+  imports: [RouterOutlet, RouterLink, AiSettingsModalComponent],
   templateUrl: './app.html',
+  styleUrl: './app.scss',
 })
 export class App {
-  protected readonly title = signal('cadence-study-web');
+  private readonly aiConfigService = inject(AiConfigService);
+
+  readonly isByokActive = this.aiConfigService.isByokActive;
+  readonly isSettingsOpen = signal(false);
+
+  openSettings(): void {
+    this.isSettingsOpen.set(true);
+  }
+
+  closeSettings(): void {
+    this.isSettingsOpen.set(false);
+  }
 }

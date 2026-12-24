@@ -1,0 +1,90 @@
+@if (isOpen()) {
+  <div
+    class="modal-backdrop"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="ai-settings-title"
+    (click)="onBackdropClick($event)"
+    (keydown.escape)="close()"
+  >
+    <div class="modal-panel card">
+      <div class="modal-header">
+        <div>
+          <h2 id="ai-settings-title">AI Settings (Optional BYOK)</h2>
+          <p class="modal-subtitle">
+            Bring your own NVIDIA or OpenAI-compatible key. Leave empty to stay in Demo / Mock Mode.
+          </p>
+        </div>
+        <button type="button" class="btn btn-ghost icon-close" (click)="close()" aria-label="Close">
+          &times;
+        </button>
+      </div>
+
+      <div class="status-row">
+        @if (isByokActive()) {
+          <span class="badge badge-success">BYOK Active</span>
+        } @else {
+          <span class="badge badge-warning">Demo / Mock Mode</span>
+        }
+        <span class="storage-note">Stored locally in your browser only.</span>
+      </div>
+
+      <form [formGroup]="form" (ngSubmit)="save()" class="modal-form">
+        <div class="form-field">
+          <label for="ai-api-key">API Key</label>
+          <input
+            id="ai-api-key"
+            type="password"
+            formControlName="apiKey"
+            placeholder="nvapi-... or sk-..."
+            autocomplete="off"
+          />
+          <span class="field-hint">
+            Sent only via <code>X-Ai-Api-Key</code> header to the CadenceStudy API.
+          </span>
+        </div>
+
+        <div class="form-field">
+          <label for="ai-base-url">Base URL</label>
+          <input
+            id="ai-base-url"
+            type="url"
+            formControlName="baseUrl"
+            placeholder="https://integrate.api.nvidia.com/v1"
+          />
+          @if (form.controls.baseUrl.touched && form.controls.baseUrl.invalid) {
+            <span class="field-error">Base URL is required.</span>
+          }
+        </div>
+
+        <div class="form-field">
+          <label for="ai-model">Model</label>
+          <input
+            id="ai-model"
+            type="text"
+            formControlName="model"
+            placeholder="meta/llama-3.1-8b-instruct"
+          />
+          @if (form.controls.model.touched && form.controls.model.invalid) {
+            <span class="field-error">Model identifier is required.</span>
+          }
+        </div>
+
+        <div class="modal-actions">
+          <div class="left-actions">
+            <button type="button" class="btn btn-danger-outline" (click)="clearKey()">
+              Clear Key
+            </button>
+            <button type="button" class="btn btn-ghost" (click)="resetDefaults()">
+              Reset Defaults
+            </button>
+          </div>
+          <div class="right-actions">
+            <button type="button" class="btn btn-secondary" (click)="close()">Cancel</button>
+            <button type="submit" class="btn btn-primary">Save Settings</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+}

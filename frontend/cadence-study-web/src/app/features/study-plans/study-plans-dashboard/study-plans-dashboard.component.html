@@ -1,0 +1,62 @@
+<section class="page-header">
+  <div>
+    <h1>Study Plans</h1>
+    <p class="page-subtitle">Track deadlines, daily review caps, and spaced-repetition cadence.</p>
+  </div>
+  <a routerLink="/plans/new" class="btn btn-primary">New Study Plan</a>
+</section>
+
+@if (isLoading()) {
+  <div class="state-box card">
+    <p>Loading study plans...</p>
+  </div>
+} @else if (errorMessage(); as error) {
+  <div class="alert alert-error error-banner">
+    <span>{{ error }}</span>
+    <button type="button" class="btn btn-secondary" (click)="loadPlans()">Retry</button>
+  </div>
+} @else if (plans().length === 0) {
+  <div class="state-box card empty-state">
+    <h2>No study plans yet</h2>
+    <p>Create your first plan to generate topics automatically or add your own manual list.</p>
+    <a routerLink="/plans/new" class="btn btn-primary">New Study Plan</a>
+  </div>
+} @else {
+  <div class="plans-grid">
+    @for (plan of plans(); track plan.id) {
+      <article class="plan-card card">
+        <div class="plan-card-header">
+          <h2>{{ plan.title }}</h2>
+          @if (plan.dueTodayCount > 0) {
+            <span class="badge badge-primary due-badge">
+              {{ plan.dueTodayCount }} due today
+            </span>
+          } @else {
+            <span class="badge badge-success">All caught up</span>
+          }
+        </div>
+
+        <dl class="plan-meta">
+          <div>
+            <dt>Target Deadline</dt>
+            <dd>{{ plan.targetDeadline }}</dd>
+          </div>
+          <div>
+            <dt>Total Topics</dt>
+            <dd>{{ plan.totalTopics }}</dd>
+          </div>
+          <div>
+            <dt>Daily Cap</dt>
+            <dd>{{ plan.dailyReviewCap }} / day</dd>
+          </div>
+        </dl>
+
+        <div class="plan-actions">
+          <a [routerLink]="['/plans', plan.id, 'review']" class="btn btn-primary">
+            Start Daily Review
+          </a>
+        </div>
+      </article>
+    }
+  </div>
+}
