@@ -1,5 +1,7 @@
 # CadenceStudy
 
+**English** | [Português (BR)](README.pt-BR.md)
+
 ![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet&logoColor=white)
 ![Angular](https://img.shields.io/badge/Angular-Signals-DD0031?logo=angular&logoColor=white)
 ![SQLite](https://img.shields.io/badge/SQLite-EF%20Core-003B57?logo=sqlite&logoColor=white)
