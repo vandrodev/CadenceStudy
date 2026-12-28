@@ -9,8 +9,14 @@ public sealed class CreateStudyPlanHandler(
     IAiStudyProvider aiStudyProvider,
     TimeProvider timeProvider)
 {
+    public Task<CreateStudyPlanResult> HandleAsync(
+        CreateStudyPlanRequest request,
+        CancellationToken ct = default) =>
+        HandleAsync(request, userId: null, ct);
+
     public async Task<CreateStudyPlanResult> HandleAsync(
         CreateStudyPlanRequest request,
+        Guid? userId,
         CancellationToken ct = default)
     {
         var now = timeProvider.GetUtcNow();
@@ -22,8 +28,10 @@ public sealed class CreateStudyPlanHandler(
             return CreateStudyPlanResult.ValidationFailed(errors);
         }
 
-        var trimmedTitle = request.Title.Trim();
-        var trimmedPrompt = request.SubjectPrompt.Trim();
+        var trimmedTitle = CadenceStudy.Api.Infrastructure.Security.TextSanitizer.SanitizeSingleLine(
+            request.Title, StudyPlan.MaxTitleLength);
+        var trimmedPrompt = CadenceStudy.Api.Infrastructure.Security.TextSanitizer.SanitizePlainText(
+            request.SubjectPrompt, StudyPlan.MaxSubjectPromptLength);
 
         IReadOnlyList<GeneratedTopic> sourceTopics;
         if (request.ManualTopics is { Count: > 0 })
@@ -47,8 +55,10 @@ public sealed class CreateStudyPlanHandler(
             {
                 Id = Guid.NewGuid(),
                 StudyPlanId = planId,
-                Title = TrimToMaxLength(topic.Title, StudyTopic.MaxTitleLength),
-                Summary = TrimToMaxLength(topic.Summary, StudyTopic.MaxSummaryLength),
+                Title = CadenceStudy.Api.Infrastructure.Security.TextSanitizer.SanitizeSingleLine(
+                    topic.Title, StudyTopic.MaxTitleLength),
+                Summary = CadenceStudy.Api.Infrastructure.Security.TextSanitizer.SanitizePlainText(
+                    topic.Summary, StudyTopic.MaxSummaryLength),
                 OrderIndex = index + 1,
                 Repetitions = 0,
                 IntervalDays = 0,
@@ -57,18 +67,39 @@ public sealed class CreateStudyPlanHandler(
             })
             .ToList();
 
+        var concepts = topics
+            .Select(t => new StudyConcept
+            {
+                Id = t.Id,
+                StudyPlanId = planId,
+                Title = TrimToMaxLength(t.Title, StudyConcept.MaxTitleLength),
+                Description = TrimToMaxLength(t.Summary, StudyConcept.MaxDescriptionLength),
+                OrderIndex = t.OrderIndex,
+                EstimatedMinutes = StudyConcept.DefaultEstimatedMinutes,
+                MasteryProbability = StudyConcept.DefaultInitialMastery,
+                EaseFactor = StudyConcept.DefaultEaseFactor,
+                NextReviewDate = null
+            })
+            .ToList();
+
         var plan = new StudyPlan
         {
             Id = planId,
+            UserId = userId,
             Title = trimmedTitle,
+            Subject = TrimToMaxLength(trimmedPrompt, StudyPlan.MaxSubjectLength),
+            Goal = TrimToMaxLength(trimmedPrompt, StudyPlan.MaxGoalLength),
+            DailyMinutes = StudyPlan.DefaultDailyMinutes,
             SubjectPrompt = trimmedPrompt,
             TargetDeadline = request.TargetDeadline,
             DailyReviewCap = request.DailyReviewCap,
             CreatedAt = now,
+            UpdatedAt = now,
             Topics = topics
         };
 
         dbContext.StudyPlans.Add(plan);
+        dbContext.StudyConcepts.AddRange(concepts);
         await dbContext.SaveChangesAsync(ct);
 
         var response = new CreateStudyPlanResponse(
