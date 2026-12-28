@@ -285,6 +285,60 @@ namespace CadenceStudy.Api.Infrastructure.Persistence.Migrations
                     b.ToTable("QuizQuestions", (string)null);
                 });
 
+            modelBuilder.Entity("CadenceStudy.Api.Domain.Entities.ConceptReviewLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("DerivedQualityScore")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsMasteredAfter")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<double>("MasteryProbability")
+                        .HasColumnType("REAL");
+
+                    b.Property<double>("NewEaseFactor")
+                        .HasColumnType("REAL");
+
+                    b.Property<int>("NewIntervalDays")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateOnly>("NextReviewDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<double>("PreviousEaseFactor")
+                        .HasColumnType("REAL");
+
+                    b.Property<int>("PreviousIntervalDays")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("QuizSessionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("ReviewedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("StudyConceptId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("QuizSessionId")
+                        .IsUnique();
+
+                    b.HasIndex("StudyConceptId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("ConceptReviewLogs", (string)null);
+                });
+
             modelBuilder.Entity("CadenceStudy.Api.Domain.Entities.QuizAttempt", b =>
                 {
                     b.Property<Guid>("Id")
@@ -846,6 +900,27 @@ namespace CadenceStudy.Api.Infrastructure.Persistence.Migrations
                     b.HasOne("CadenceStudy.Api.Domain.Entities.StudyConcept", null)
                         .WithMany()
                         .HasForeignKey("StudyConceptId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("CadenceStudy.Api.Domain.Entities.ConceptReviewLog", b =>
+                {
+                    b.HasOne("CadenceStudy.Api.Domain.Entities.QuizSession", null)
+                        .WithMany()
+                        .HasForeignKey("QuizSessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("CadenceStudy.Api.Domain.Entities.StudyConcept", null)
+                        .WithMany()
+                        .HasForeignKey("StudyConceptId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("CadenceStudy.Api.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

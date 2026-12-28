@@ -17,6 +17,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<QuizSessionQuestion> QuizSessionQuestions => Set<QuizSessionQuestion>();
     public DbSet<QuizAttempt> QuizAttempts => Set<QuizAttempt>();
     public DbSet<ReviewLog> ReviewLogs => Set<ReviewLog>();
+    public DbSet<ConceptReviewLog> ConceptReviewLogs => Set<ConceptReviewLog>();
     public DbSet<AiUsageLog> AiUsageLogs => Set<AiUsageLog>();
     public DbSet<SystemSettings> SystemSettings => Set<SystemSettings>();
     public DbSet<AdminAuditLog> AdminAuditLogs => Set<AdminAuditLog>();

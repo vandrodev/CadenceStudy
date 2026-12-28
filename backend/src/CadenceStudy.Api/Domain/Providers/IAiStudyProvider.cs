@@ -15,4 +15,18 @@ public interface IAiStudyProvider
         string topicSummary,
         int questionCount,
         CancellationToken ct = default);
+
+    Task<AiGenerationResult<GeneratedLessonDraft>> GenerateLessonAsync(
+        string subject,
+        string goal,
+        string conceptTitle,
+        string conceptDescription,
+        CancellationToken ct = default);
+
+    Task<AiGenerationResult<IReadOnlyList<GeneratedQuizQuestionDraft>>> GenerateGroundedQuizAsync(
+        string conceptTitle,
+        ConceptLesson lesson,
+        int questionCount,
+        IReadOnlyCollection<string> excludedQuestionHashes,
+        CancellationToken ct = default);
 }

@@ -58,6 +58,64 @@ public sealed class OpenAiCompatibleStudyProvider(
         return ParseQuizQuestions(rawContent, count);
     }
 
+    public async Task<AiGenerationResult<GeneratedLessonDraft>> GenerateLessonAsync(
+        string subject,
+        string goal,
+        string conceptTitle,
+        string conceptDescription,
+        CancellationToken ct = default)
+    {
+        var systemPrompt =
+            "You are an expert tutor. Write the lesson in the SAME language as the learner's subject and goal. " +
+            "Respond ONLY with a valid JSON object matching this exact schema: " +
+            "{\"explanation\":\"string\",\"example\":\"string\",\"commonMistakes\":[\"string\",\"string\"],\"summary\":\"string\"}. " +
+            "Include 2 to 5 concise commonMistakes items. Do not use HTML or markdown code fences.";
+
+        var userPrompt =
+            $"Subject: {subject}\nGoal: {goal}\nConcept: {conceptTitle}\nDescription: {conceptDescription}\n" +
+            "Generate a structured plain-text lesson covering Explanation, Example, CommonMistakes, and Summary.";
+
+        var completion = await SendChatCompletionWithUsageAsync(systemPrompt, userPrompt, ct);
+        var draft = ParseLesson(completion.Content);
+        return new AiGenerationResult<GeneratedLessonDraft>(
+            draft,
+            completion.InputTokens,
+            completion.OutputTokens,
+            completion.Model);
+    }
+
+    public async Task<AiGenerationResult<IReadOnlyList<GeneratedQuizQuestionDraft>>> GenerateGroundedQuizAsync(
+        string conceptTitle,
+        ConceptLesson lesson,
+        int questionCount,
+        IReadOnlyCollection<string> excludedQuestionHashes,
+        CancellationToken ct = default)
+    {
+        var count = Math.Clamp(questionCount, 1, 5);
+        var systemPrompt =
+            "You are an expert quiz author. Write the quiz in the SAME language as the provided lesson. " +
+            "Respond ONLY with a valid JSON object matching this exact schema: " +
+            "{\"questions\":[{\"questionText\":\"string\",\"options\":[\"string\",\"string\",\"string\",\"string\"],\"correctOptionIndex\":0,\"explanation\":\"string\",\"relatedSection\":\"Explanation|Example|CommonMistakes|Summary\",\"relatedExcerpt\":\"string\"}]}. " +
+            "Every question must have exactly 4 distinct options, correctOptionIndex between 0 and 3, and relatedExcerpt must be a literal verbatim excerpt from the specified relatedSection of the lesson. Do not include markdown fences.";
+
+        var commonMistakesBlock = string.Join("\n- ", lesson.CommonMistakes);
+        var userPrompt =
+            $"Generate {count} distinct multiple-choice question(s) grounded strictly in this lesson for \"{conceptTitle}\".\n" +
+            $"Explanation:\n{lesson.Explanation}\n\n" +
+            $"Example:\n{lesson.Example}\n\n" +
+            $"CommonMistakes:\n- {commonMistakesBlock}\n\n" +
+            $"Summary:\n{lesson.Summary}\n\n" +
+            $"Avoid repeating questions whose normalized text matches these hashes count={excludedQuestionHashes.Count}.";
+
+        var completion = await SendChatCompletionWithUsageAsync(systemPrompt, userPrompt, ct);
+        var drafts = ParseGroundedQuizQuestions(completion.Content, count);
+        return new AiGenerationResult<IReadOnlyList<GeneratedQuizQuestionDraft>>(
+            drafts,
+            completion.InputTokens,
+            completion.OutputTokens,
+            completion.Model);
+    }
+
     public static string StripMarkdownCodeFences(string content)
     {
         var trimmed = content.Trim();
@@ -83,6 +141,15 @@ public sealed class OpenAiCompatibleStudyProvider(
     }
 
     private async Task<string> SendChatCompletionAsync(
+        string systemPrompt,
+        string userPrompt,
+        CancellationToken ct)
+    {
+        var result = await SendChatCompletionWithUsageAsync(systemPrompt, userPrompt, ct);
+        return result.Content;
+    }
+
+    private async Task<ChatCompletionResult> SendChatCompletionWithUsageAsync(
         string systemPrompt,
         string userPrompt,
         CancellationToken ct)
@@ -120,7 +187,16 @@ public sealed class OpenAiCompatibleStudyProvider(
             throw new InvalidOperationException("AI provider response did not contain message content.");
         }
 
-        return content;
+        var inputTokens = completion.Usage?.PromptTokens is > 0
+            ? completion.Usage.PromptTokens.Value
+            : Math.Max(1, (int)Math.Ceiling((systemPrompt.Length + userPrompt.Length) / 4.0));
+
+        var outputTokens = completion.Usage?.CompletionTokens is > 0
+            ? completion.Usage.CompletionTokens.Value
+            : Math.Max(1, (int)Math.Ceiling(content.Length / 4.0));
+
+        var model = string.IsNullOrWhiteSpace(completion.Model) ? settings.Model : completion.Model.Trim();
+        return new ChatCompletionResult(content, inputTokens, outputTokens, model);
     }
 
     private static IReadOnlyList<GeneratedTopic> ParseTopics(string rawContent, int maxTopics)
@@ -205,6 +281,90 @@ public sealed class OpenAiCompatibleStudyProvider(
         return questions;
     }
 
+    private static GeneratedLessonDraft ParseLesson(string rawContent)
+    {
+        var cleaned = StripMarkdownCodeFences(rawContent);
+        var dto = JsonSerializer.Deserialize<LessonDto>(cleaned, JsonOptions)
+            ?? throw new InvalidOperationException("AI provider returned an invalid lesson payload.");
+
+        if (string.IsNullOrWhiteSpace(dto.Explanation) ||
+            string.IsNullOrWhiteSpace(dto.Example) ||
+            string.IsNullOrWhiteSpace(dto.Summary) ||
+            dto.CommonMistakes is null ||
+            dto.CommonMistakes.Count(m => !string.IsNullOrWhiteSpace(m)) < ConceptLesson.MinCommonMistakesCount)
+        {
+            throw new InvalidOperationException("AI provider returned a lesson missing required sections.");
+        }
+
+        var mistakes = dto.CommonMistakes
+            .Where(m => !string.IsNullOrWhiteSpace(m))
+            .Select(m => m.Trim())
+            .Take(ConceptLesson.MaxCommonMistakesCount)
+            .ToList();
+
+        return new GeneratedLessonDraft(
+            Explanation: dto.Explanation.Trim(),
+            Example: dto.Example.Trim(),
+            CommonMistakes: mistakes,
+            Summary: dto.Summary.Trim());
+    }
+
+    private static IReadOnlyList<GeneratedQuizQuestionDraft> ParseGroundedQuizQuestions(string rawContent, int questionCount)
+    {
+        var cleaned = StripMarkdownCodeFences(rawContent);
+        List<GroundedQuizQuestionDto>? items = null;
+        if (cleaned.StartsWith('['))
+        {
+            items = JsonSerializer.Deserialize<List<GroundedQuizQuestionDto>>(cleaned, JsonOptions);
+        }
+        else
+        {
+            var envelope = JsonSerializer.Deserialize<GroundedQuizEnvelope>(cleaned, JsonOptions);
+            items = envelope?.Questions;
+        }
+
+        if (items is null || items.Count == 0)
+        {
+            throw new InvalidOperationException("AI provider returned no grounded quiz questions.");
+        }
+
+        var questions = new List<GeneratedQuizQuestionDraft>();
+        foreach (var item in items.Take(questionCount))
+        {
+            var text = item.QuestionText ?? item.Question;
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                throw new InvalidOperationException("AI provider returned a quiz question without text.");
+            }
+
+            if (item.Options is null || item.Options.Count != ConceptQuizQuestion.RequiredOptionsCount || item.Options.Any(string.IsNullOrWhiteSpace))
+            {
+                throw new InvalidOperationException("AI provider returned a quiz question without exactly 4 valid options.");
+            }
+
+            if (item.CorrectOptionIndex is < 0 or > 3)
+            {
+                throw new InvalidOperationException("AI provider returned a quiz question with an invalid correctOptionIndex.");
+            }
+
+            var section = Enum.TryParse<LessonSection>(item.RelatedSection, ignoreCase: true, out var parsed)
+                ? parsed
+                : LessonSection.Explanation;
+
+            questions.Add(new GeneratedQuizQuestionDraft(
+                QuestionText: text.Trim(),
+                Options: item.Options.Select(o => o.Trim()).ToList(),
+                CorrectOptionIndex: item.CorrectOptionIndex,
+                Explanation: item.Explanation?.Trim() ?? string.Empty,
+                RelatedSection: section,
+                RelatedExcerpt: item.RelatedExcerpt?.Trim() ?? string.Empty));
+        }
+
+        return questions;
+    }
+
+    private sealed record ChatCompletionResult(string Content, int InputTokens, int OutputTokens, string Model);
+
     private sealed record ChatCompletionRequest(
         [property: JsonPropertyName("model")] string Model,
         [property: JsonPropertyName("messages")] IReadOnlyList<ChatMessage> Messages,
@@ -218,7 +378,10 @@ public sealed class OpenAiCompatibleStudyProvider(
     private sealed record ResponseFormat(
         [property: JsonPropertyName("type")] string Type);
 
-    private sealed record ChatCompletionResponse(List<ChoiceDto>? Choices);
+    private sealed record ChatCompletionResponse(List<ChoiceDto>? Choices, string? Model = null, UsageDto? Usage = null);
+    private sealed record UsageDto(
+        [property: JsonPropertyName("prompt_tokens")] int? PromptTokens,
+        [property: JsonPropertyName("completion_tokens")] int? CompletionTokens);
     private sealed record ChoiceDto(MessageDto? Message);
     private sealed record MessageDto(string? Content);
 
@@ -231,4 +394,20 @@ public sealed class OpenAiCompatibleStudyProvider(
         List<string>? Options,
         int CorrectOptionIndex,
         string? Explanation);
+
+    private sealed record LessonDto(
+        string? Explanation,
+        string? Example,
+        List<string>? CommonMistakes,
+        string? Summary);
+
+    private sealed record GroundedQuizEnvelope(List<GroundedQuizQuestionDto>? Questions);
+    private sealed record GroundedQuizQuestionDto(
+        string? QuestionText,
+        string? Question,
+        List<string>? Options,
+        int CorrectOptionIndex,
+        string? Explanation,
+        string? RelatedSection,
+        string? RelatedExcerpt);
 }
