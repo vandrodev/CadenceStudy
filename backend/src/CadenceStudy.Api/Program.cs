@@ -1,17 +1,35 @@
+using System.Security.Claims;
 using CadenceStudy.Api.Domain.Providers;
+using CadenceStudy.Api.Features.Account.DeleteAccount;
+using CadenceStudy.Api.Features.Auth.GetCurrentUser;
+using CadenceStudy.Api.Features.Auth.LoginGoogle;
+using CadenceStudy.Api.Features.Auth.Logout;
 using CadenceStudy.Api.Features.Reviews.GenerateTopicQuiz;
 using CadenceStudy.Api.Features.Reviews.GetDailyQueue;
 using CadenceStudy.Api.Features.Reviews.SubmitReview;
 using CadenceStudy.Api.Features.StudyPlans.CreateStudyPlan;
 using CadenceStudy.Api.Features.StudyPlans.ListStudyPlans;
 using CadenceStudy.Api.Infrastructure.Ai;
+using CadenceStudy.Api.Infrastructure.Auth;
 using CadenceStudy.Api.Infrastructure.Persistence;
+using CadenceStudy.Api.Infrastructure.Security;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Scalar.AspNetCore;
 
 const string angularCorsPolicy = "AngularFrontend";
+const long maxRequestBodySizeBytes = 64 * 1024;
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.WebHost.ConfigureKestrel(options =>
+{
+    options.Limits.MaxRequestBodySize = maxRequestBodySizeBytes;
+});
 
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddHttpContextAccessor();
@@ -26,8 +44,131 @@ builder.Services.AddDbContext<AppDbContext>((serviceProvider, options) =>
     options.UseSqlite(connectionString)
         .AddInterceptors(serviceProvider.GetRequiredService<SqlitePragmaInterceptor>()));
 
+builder.Services.Configure<AuthOptions>(
+    builder.Configuration.GetSection(AuthOptions.SectionName));
 builder.Services.Configure<AiProviderOptions>(
     builder.Configuration.GetSection(AiProviderOptions.SectionName));
+
+var authOptions = builder.Configuration.GetSection(AuthOptions.SectionName).Get<AuthOptions>() ?? new AuthOptions();
+var isDevelopment = builder.Environment.IsDevelopment();
+
+builder.Services.AddAntiforgery(options =>
+{
+    options.HeaderName = AuthConstants.XsrfHeaderName;
+    options.Cookie.Name = "CadenceStudy.Antiforgery";
+    options.Cookie.HttpOnly = true;
+    options.Cookie.SameSite = SameSiteMode.Lax;
+    options.Cookie.SecurePolicy = isDevelopment ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
+});
+
+var authBuilder = builder.Services.AddAuthentication(options =>
+{
+    options.DefaultScheme = AuthConstants.CookieScheme;
+    options.DefaultChallengeScheme = AuthConstants.CookieScheme;
+})
+.AddCookie(AuthConstants.CookieScheme, options =>
+{
+    options.Cookie.Name = AuthConstants.SessionCookieName;
+    options.Cookie.HttpOnly = true;
+    options.Cookie.SameSite = SameSiteMode.Lax;
+    options.Cookie.SecurePolicy = isDevelopment ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
+    options.SlidingExpiration = true;
+    options.ExpireTimeSpan = TimeSpan.FromHours(Math.Max(1, authOptions.Session.SlidingExpirationHours));
+
+    options.Events = new CookieAuthenticationEvents
+    {
+        OnRedirectToLogin = context =>
+            ProblemDetailsWriter.WriteAsync(
+                context.HttpContext,
+                StatusCodes.Status401Unauthorized,
+                "Unauthorized",
+                "Authentication is required."),
+        OnRedirectToAccessDenied = context =>
+            ProblemDetailsWriter.WriteAsync(
+                context.HttpContext,
+                StatusCodes.Status403Forbidden,
+                "Forbidden",
+                "You do not have permission to access this resource.")
+    };
+});
+
+if (!string.IsNullOrWhiteSpace(authOptions.Google.ClientId) &&
+    !string.IsNullOrWhiteSpace(authOptions.Google.ClientSecret))
+{
+    authBuilder.AddOpenIdConnect(AuthConstants.GoogleOidcScheme, options =>
+    {
+        options.Authority = GoogleAuthOptions.DefaultAuthority;
+        options.ClientId = authOptions.Google.ClientId;
+        options.ClientSecret = authOptions.Google.ClientSecret;
+        options.CallbackPath = GoogleAuthOptions.CallbackPath;
+        options.ResponseType = OpenIdConnectResponseType.Code;
+        options.UsePkce = true;
+        options.SaveTokens = false;
+        options.MapInboundClaims = false;
+        options.Scope.Clear();
+        options.Scope.Add("openid");
+        options.Scope.Add("email");
+        options.Scope.Add("profile");
+        options.SignInScheme = AuthConstants.CookieScheme;
+
+        options.Events = new OpenIdConnectEvents
+        {
+            OnTokenValidated = async context =>
+            {
+                var principal = context.Principal;
+                var issuer = principal?.FindFirst("iss")?.Value ?? GoogleAuthOptions.DefaultAuthority;
+                var subject = principal?.FindFirst("sub")?.Value ?? string.Empty;
+                var email = principal?.FindFirst("email")?.Value ?? string.Empty;
+                var emailVerifiedClaim = principal?.FindFirst("email_verified")?.Value;
+                var emailVerified = string.Equals(emailVerifiedClaim, "true", StringComparison.OrdinalIgnoreCase);
+                var displayName = principal?.FindFirst("name")?.Value ?? email;
+
+                var provisioning = context.HttpContext.RequestServices.GetRequiredService<UserProvisioningService>();
+                var timeProvider = context.HttpContext.RequestServices.GetRequiredService<TimeProvider>();
+
+                var result = await provisioning.ProvisionOrUpdateAsync(
+                    new OidcIdentityInput(issuer, subject, email, emailVerified, displayName),
+                    context.HttpContext.RequestAborted);
+
+                if (!result.Succeeded || result.User is null)
+                {
+                    var error = result.ErrorCode ?? AuthErrorCodes.AuthFailed;
+                    context.Response.Redirect($"/login?error={Uri.EscapeDataString(error)}");
+                    context.HandleResponse();
+                    return;
+                }
+
+                var issuedAtUnix = timeProvider.GetUtcNow().ToUnixTimeSeconds().ToString();
+                var claims = new[]
+                {
+                    new Claim(AuthConstants.UserIdClaim, result.User.Id.ToString()),
+                    new Claim(AuthConstants.SessionVersionClaim, result.User.SessionVersion.ToString()),
+                    new Claim(AuthConstants.RoleClaim, result.User.Role.ToString()),
+                    new Claim(AuthConstants.IssuedAtUnixClaim, issuedAtUnix)
+                };
+
+                var identity = new ClaimsIdentity(claims, AuthConstants.CookieScheme);
+                context.Principal = new ClaimsPrincipal(identity);
+                if (context.Properties is not null)
+                {
+                    context.Properties.IsPersistent = true;
+                    context.Properties.RedirectUri = ReturnUrlValidator.Sanitize(context.Properties.RedirectUri);
+                }
+            },
+            OnRemoteFailure = context =>
+            {
+                context.Response.Redirect($"/login?error={AuthErrorCodes.AuthFailed}");
+                context.HandleResponse();
+                return Task.CompletedTask;
+            }
+        };
+    });
+}
+
+builder.Services.AddAuthorization();
+builder.Services.AddScoped<CurrentUserAccessor>();
+builder.Services.AddScoped<UserProvisioningService>();
+builder.Services.AddScoped<DeleteAccountHandler>();
 
 builder.Services.AddHttpClient(OpenAiCompatibleStudyProvider.HttpClientName, client =>
 {
@@ -45,17 +186,17 @@ builder.Services.AddScoped<GetDailyQueueHandler>();
 builder.Services.AddScoped<GenerateTopicQuizHandler>();
 builder.Services.AddScoped<SubmitReviewHandler>();
 
+var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
+    ?? ["https://localhost:4200"];
+
 builder.Services.AddCors(options =>
 {
     options.AddPolicy(angularCorsPolicy, policy =>
     {
-        policy.WithOrigins("http://localhost:4200")
+        policy.WithOrigins(allowedOrigins)
+            .AllowCredentials()
             .AllowAnyMethod()
-            .AllowAnyHeader()
-            .WithExposedHeaders(
-                AiRequestContext.ApiKeyHeader,
-                AiRequestContext.BaseUrlHeader,
-                AiRequestContext.ModelHeader);
+            .WithHeaders("Content-Type", AuthConstants.XsrfHeaderName);
     });
 });
 
@@ -68,15 +209,30 @@ using (var scope = app.Services.CreateScope())
 }
 
 app.UseExceptionHandler();
+app.UseMiddleware<SecurityHeadersMiddleware>();
 
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
     app.MapScalarApiReference();
 }
+else
+{
+    app.UseHsts();
+}
 
 app.UseHttpsRedirection();
 app.UseCors(angularCorsPolicy);
+app.UseMiddleware<ForbiddenAiOverrideMiddleware>();
+app.UseAuthentication();
+app.UseMiddleware<SessionStateValidationMiddleware>();
+app.UseMiddleware<CsrfValidationMiddleware>();
+app.UseAuthorization();
+
+app.MapLoginGoogle();
+app.MapGetCurrentUser();
+app.MapLogout();
+app.MapDeleteAccount();
 
 app.MapCreateStudyPlan();
 app.MapListStudyPlans();
