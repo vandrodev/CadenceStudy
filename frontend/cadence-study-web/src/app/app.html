@@ -1,27 +1,30 @@
-<header class="topbar">
-  <div class="container topbar-inner">
-    <a routerLink="/" class="brand">
-      <span class="brand-mark" aria-hidden="true">CS</span>
-      <span class="brand-name">CadenceStudy</span>
-    </a>
+<div class="app-shell">
+  @if (auth.isAuthenticated()) {
+    <header class="topbar">
+      <div class="container topbar-inner">
+        <a routerLink="/today" class="brand">
+          <span class="brand-mark">C</span>
+          <span class="brand-name">CadenceStudy</span>
+        </a>
 
-    <nav class="topbar-actions" aria-label="Application controls">
-      @if (isByokActive()) {
-        <span class="badge badge-success">BYOK Active</span>
-      } @else {
-        <span class="badge badge-warning">Demo / Mock Mode</span>
-      }
-      <button type="button" class="btn btn-secondary" (click)="openSettings()">
-        AI Settings
-      </button>
-    </nav>
-  </div>
-</header>
+        <nav class="nav-links" aria-label="Main navigation">
+          <a routerLink="/today" routerLinkActive="active">Today</a>
+          <a routerLink="/plans" routerLinkActive="active">Plans</a>
+          <a routerLink="/account" routerLinkActive="active">Account</a>
+          @if (auth.isAdmin()) {
+            <a routerLink="/admin" routerLinkActive="active">Admin</a>
+          }
+        </nav>
 
-<main class="main-content">
-  <div class="container">
+        <div class="topbar-user">
+          <span class="user-name">{{ auth.user()?.displayName }}</span>
+          <button type="button" class="btn btn-ghost" (click)="auth.logout()">Logout</button>
+        </div>
+      </div>
+    </header>
+  }
+
+  <main class="main-content">
     <router-outlet />
-  </div>
-</main>
-
-<app-ai-settings-modal [isOpen]="isSettingsOpen()" (closed)="closeSettings()" />
+  </main>
+</div>
