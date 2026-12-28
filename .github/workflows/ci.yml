@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (build, test, audit)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Restore dependencies
+        run: dotnet restore backend/CadenceStudy.sln
+
+      - name: Build solution
+        run: dotnet build backend/CadenceStudy.sln --no-restore --configuration Release
+
+      - name: Run tests
+        run: dotnet test backend/CadenceStudy.sln --no-build --configuration Release --verbosity normal
+
+      - name: Audit NuGet dependencies
+        run: dotnet list backend/CadenceStudy.sln package --vulnerable --include-transitive
+
+  frontend:
+    name: Frontend (build, test, audit)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend/cadence-study-web
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/cadence-study-web/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build app
+        run: npm run build
+
+      - name: Run unit tests
+        run: npm test -- --watch=false
+
+      - name: Audit production npm dependencies
+        run: npm audit --omit=dev --audit-level=high

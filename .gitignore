@@ -36,8 +36,16 @@ ScaffoldingReadMe.txt
 # NuGet Symbol Packages
 *.snupkg
 
-# dotenv environment variables file
+# Environment variables, secrets, and certificates
 .env
+.env.*
+!.env.example
+secrets.json
+*.pem
+*.key
+*.pfx
+*.p12
+*.crt
 
 # Others
 ~$*
@@ -74,3 +82,6 @@ yarn-error.log*
 pnpm-debug.log*
 coverage/
 
+# OS & editor files
+.DS_Store
+Thumbs.db
