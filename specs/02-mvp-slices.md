@@ -1,9 +1,74 @@
 # 02 - MVP Vertical Slices & Frontend Flows: CadenceStudy
-- BYOK Optional Headers: `X-Ai-Api-Key`, `X-Ai-Base-Url`, `X-Ai-Model` (fallback to `MockAiStudyProvider` when absent).
-- Backend Slices:
-  1. `POST /api/study-plans` (`Features/StudyPlans/CreateStudyPlan`)
-  2. `GET /api/study-plans` (`Features/StudyPlans/ListStudyPlans`)
-  3. `GET /api/study-plans/{planId}/daily-queue` (`Features/Reviews/GetDailyQueue`)
-  4. `POST /api/study-topics/{topicId}/quiz` (`Features/Reviews/GenerateTopicQuiz`)
-  5. `POST /api/study-topics/{topicId}/reviews` (`Features/Reviews/SubmitReview`)
-- Frontend Screens (Angular): Dashboard (`/`), Create Plan (`/plans/new`), Review Session (`/plans/:planId/review`) + BYOK Settings panel.
+
+## 1. Cross-Cutting API Policies
+- **Server-Only AI Configuration:** `AiProviderOptions` (`ApiKey`, `BaseUrl`, `Model`) is resolved exclusively on the server. Any client request supplying forbidden AI override headers (`X-Ai-Api-Key`, `X-Ai-Base-Url`, `X-Ai-Model`), query parameters, or body fields is rejected with `400 Bad Request` `ProblemDetails` without logging their values.
+- **Authentication Check Precedence & Blocking:** All study, account, and admin endpoints require a valid authenticated session cookie (`HttpOnly`, `Secure`, `SameSite=Lax`). On every authenticated request, validate persisted `User` state in this exact order:
+  1. `User` not found or `User.SessionVersion != cookieSessionVersion` -> clear session cookie and return `401 Unauthorized`.
+  2. `User.IsBlocked == true` -> return `403 Forbidden` (`ProblemDetails` with `code: "account_blocked"`) on all study, AI, and admin routes; only `POST /api/auth/logout` and `DELETE /api/account` remain permitted (with valid session + CSRF).
+  3. On `/api/admin/**`, verify `User.Role == Admin` (`403 Forbidden` otherwise).
+- **Owner Isolation:** Every study query and mutation filters by authenticated `UserId`. Accessing or mutating another user's resource returns `404 Not Found`.
+- **Canonical Day & Payload Cap:** All daily boundaries use server UTC `DateOnly` from `TimeProvider.GetUtcNow()`. Enforce a default `64 KB` maximum HTTP request body size across API endpoints.
+- **CSRF Protection:** All mutating endpoints (`POST`, `PUT`, `PATCH`, `DELETE`) require a valid antiforgery token (`XSRF-TOKEN` cookie + `X-XSRF-TOKEN` header) and trusted `Origin`/`Referer`.
+- **Limits & Pause Responses:** When global AI generation is paused, AI endpoints return `503 Service Unavailable`. When limits are exceeded, endpoints return `429 Too Many Requests` with `Retry-After` (seconds >= 1) and `ProblemDetails` (`retryAfterSeconds`, `retryAt`, `limitType`, where `limitType` is one of `ip_rate_limit`, `user_rate_limit`, `quiz_attempt_rate_limit`, `user_daily_tokens`, `user_daily_requests`, `user_concurrency_limit`, `global_concurrency_limit`, `global_daily_spend_cap`).
+
+## 2. Backend Vertical Slices
+
+### Auth & Account
+1. `GET /api/auth/login/google` (`Features/Auth/LoginGoogle`) — Public; validates optional `returnUrl` against a strict local relative-path allowlist (starts with `/`, never `//` or `/\`; defaults to `/today`), and initiates Google OIDC Authorization Code Flow with PKCE, `state`, and `nonce`.
+2. `GET /api/auth/callback/google` (`Features/Auth/CallbackGoogle`) — Public OIDC callback; validates token, requires `email_verified == true`, identifies user by `(OidcIssuer, OidcSubject)`, updates `User.Email` on returning users if their verified email changed, enforces `BetaInvite` or server-configured `Auth:InitialAdminEmail`, rejects uninvited or blocked users (redirecting errors to `/login?error=invite_required|email_unverified|account_blocked|auth_failed`), and issues the encrypted session cookie.
+3. `GET /api/auth/me` (`Features/Auth/GetCurrentUser`) — Authenticated; returns current user profile (`Id`, `DisplayName`, `Email`, `Role`) and ensures CSRF token cookie is issued (`401` if unauthenticated/revoked, `403` with `code: "account_blocked"` if blocked).
+4. `POST /api/auth/logout` (`Features/Auth/Logout`) — Authenticated (permitted for blocked users) + CSRF; increments `SessionVersion` and clears session cookie.
+5. `DELETE /api/account` (`Features/Account/DeleteAccount`) — Authenticated (permitted for blocked users) + CSRF; requires explicit confirmation, atomically deletes user and all owned study data, detaches aggregate `AiUsageLog`/`AdminAuditLog`/`SystemSettings.UpdatedByUserId` references, marks the user's `Accepted` `BetaInvite` as `Revoked` (clearing `AcceptedByUserId`) so re-entry requires a new invite, and clears session cookie.
+
+### Study Plans
+6. `POST /api/study-plans` (`Features/StudyPlans/CreateStudyPlan`) — Authenticated + CSRF + AI limits; enforces max `20` active plans per user, accepts `Subject`, `Goal`, `DailyMinutes` (optional `Title`), generates editable prerequisite-ordered concepts via AI in the learner's input language, validates/sanitizes output, persists with `NextReviewDate = null` and initial BKT mastery (`0.50` default).
+7. `GET /api/study-plans` (`Features/StudyPlans/ListStudyPlans`) — Authenticated; lists the current user's study plans with concept progress, mastered count, and due review count.
+8. `GET /api/study-plans/{planId}` (`Features/StudyPlans/GetStudyPlan`) — Authenticated (owner-scoped); returns full editable plan with ordered concepts, prerequisites, BKT/SM-2 state, and lesson availability.
+9. `PUT /api/study-plans/{planId}` (`Features/StudyPlans/UpdateStudyPlan`) — Authenticated + CSRF (owner-scoped); edits title, goal, `DailyMinutes`, concept details, ordering, and prerequisite links with strict DAG validation; rejects removing a concept still referenced as a prerequisite by a retained concept (`400 ValidationProblem`); preserves progress, saved `ConceptLesson`, and history on retained concepts.
+10. `DELETE /api/study-plans/{planId}` (`Features/StudyPlans/DeleteStudyPlan`) — Authenticated + CSRF (owner-scoped); deletes plan and cascades child concepts, lessons, questions, sessions, attempts, and review logs.
+
+### Today Queue, On-Demand Lessons & Quizzes
+11. `GET /api/today` (`Features/Today/GetTodayQueue`) — Authenticated; optional `?planId={guid}`; uses canonical UTC `DateOnly`; side-effect-free queue returning pending reviews first (`NextReviewDate <= today`, including due `Mastered` maintenance reviews), then unlocked new concepts (`NextReviewDate == null` with all prerequisites at `LastReviewedAt != null` and `MasteryProbability >= 0.60`); when `planId` is omitted, applies each plan's `DailyMinutes` independently and consolidates all `DueReviews` before `NewConcepts`.
+12. `GET /api/concepts/{conceptId}/lesson` (`Features/Lessons/GetConceptLesson`) — Authenticated (owner-scoped); pure read returning the persisted `ConceptLesson` (including `Version`) or `404 Not Found` if not yet generated.
+13. `POST /api/concepts/{conceptId}/lesson` (`Features/Lessons/GenerateConceptLesson`) — Authenticated + CSRF + AI limits (owner-scoped); accepts optional `{ "regenerate": false }`. When `regenerate` is `false` and a lesson exists, returns it idempotently with zero AI cost. When generating or `regenerate: true`, enforces AI limits, generates in the plan's input language, validates all 4 required sections (`Explanation`, `Example`, `CommonMistakes`, `Summary`), sanitizes, saves in place (incrementing `Version` on regeneration while preserving history), and returns it.
+14. `POST /api/concepts/{conceptId}/quiz` (`Features/Quizzes/GenerateConceptQuiz`) — Authenticated + CSRF + AI limits (owner-scoped); requires saved `ConceptLesson`, generates `1..5` (default `3`) lesson-grounded questions in the plan's input language excluding prior/outdated-version hashes where possible, validates/sanitizes `RelatedSection` and literal `RelatedExcerpt` (falling back deterministically to the leading excerpt of `RelatedSection` if paraphrased), persists a `QuizSession` (`InProgress`, bound to current `LessonVersion`), and returns `QuizSessionId` plus questions without `CorrectOptionIndex`.
+15. `POST /api/concepts/{conceptId}/quiz/{quizSessionId}/answers` (`Features/Quizzes/SubmitQuizAnswer`) — Authenticated + CSRF + `UserQuizAttemptsPerMinuteLimit` (owner-scoped); validates `InProgress` `QuizSession` ownership and question membership; rejects duplicate answers/contestations for the same `(QuizSessionId, QuizQuestionId)` with `409 Conflict`; accepts `SelectedOptionIndex`, `DontKnow`, or `Contested` (with optional `ContestedReason`); grades server-side, updates BKT (no-op on `Contested`), records `QuizAttempt`, and returns `Explanation`, `RelatedSection`, and `RelatedExcerpt` on `Incorrect`/`DontKnow`.
+16. `POST /api/concepts/{conceptId}/quiz/{quizSessionId}/complete` (`Features/Quizzes/CompleteQuizSession`) — Authenticated + CSRF (owner-scoped); requires 100% of session questions to be answered or contested (`400 ValidationProblem` otherwise); returns `409 Conflict` if already `Completed`; derives SM-2 score from BKT mastery, schedules next review with no deadline clamping, evaluates `IsMastered`, and appends an immutable `ReviewLog` atomically (marking `Completed` with no mastery/SM-2 mutation if every question was contested).
+
+### Admin (`Admin` Role Verified Server-Side on Every Route)
+Every admin endpoint returns `401 Unauthorized` when unauthenticated and `403 Forbidden` for `Learner` users (or blocked admins). Admin responses never expose `AiProviderOptions.ApiKey` or any user's study content. Every mutating admin action appends an immutable `AdminAuditLog` entry.
+
+17. `GET /api/admin/users` (`Features/Admin/ListUsers`) — Lists user accounts, roles, block status, limits, and aggregate usage metadata (no study content).
+18. `POST /api/admin/users/{userId}/block` & `POST /api/admin/users/{userId}/unblock` (`Features/Admin/SetUserBlockStatus`) — Blocks/unblocks a user (forbids admin self-blocking with `409 Conflict`); blocking takes effect on the very next request (`403 Forbidden` on study/AI/admin routes while preserving logout and self-service account deletion).
+19. `PUT /api/admin/users/{userId}/limits` (`Features/Admin/UpdateUserLimits`) — Sets or clears per-user token, AI request, and concurrency limit overrides.
+20. `GET /api/admin/invites`, `POST /api/admin/invites`, `DELETE /api/admin/invites/{inviteId}` (`Features/Admin/ManageInvites`) — Lists, creates, and revokes `Pending` `BetaInvite` records (`DELETE` returns `409 Conflict` for `Accepted` invites).
+21. `GET /api/admin/usage` (`Features/Admin/GetUsageSummary`) — Returns aggregate token consumption, call counts, estimated USD spend, and remaining daily spend cap (no prompts/responses/study content).
+22. `PUT /api/admin/limits` (`Features/Admin/UpdateGlobalLimits`) — Updates `SystemSettings` global daily spend cap, default user quotas, concurrency limits, and per-IP/per-user/quiz-attempt rate limits.
+23. `PUT /api/admin/ai-status` (`Features/Admin/SetAiGenerationStatus`) — Pauses or resumes all AI generation globally with an optional reason.
+24. `GET /api/admin/audit-logs` (`Features/Admin/ListAuditLogs`) — Lists immutable administrative audit events ordered by most recent.
+
+## 3. Frontend Screens & Legacy Cleanup (Angular)
+- **Mandatory Legacy Cleanup:** Remove `AiSettingsModalComponent`, `AiConfigService`, `aiHeadersInterceptor`, all BYOK status badges/buttons, and any anonymous ID logic. On startup, execute `localStorage.removeItem('cadence_study_ai_config')` to purge any previously stored client key.
+- **Core Client Configuration:** UI copy is in English (AI-generated study content renders in the learner's input language). Use same-origin proxy configuration in Development (`proxy.conf.json` over HTTPS) for cookie and XSRF compatibility. Configure `HttpClient` with `withCredentials: true` and XSRF (`X-XSRF-TOKEN`) support, add `authGuard` and `adminGuard`, and parse `ProblemDetails` plus `Retry-After` / `retryAt` metadata for `429` feedback.
+- **Screens:**
+  - `/login` — Google sign-in button plus clear feedback for `invite_required`, `email_unverified`, `account_blocked`, and `auth_failed`. When an active session becomes blocked (`403` with `code: "account_blocked"`), display a blocked notice offering **Logout** and **Delete Account & Data**.
+  - `/today` (default `/`) — Displays pending reviews first (including due `Mastered` maintenance reviews), then unlocked new concepts, applying each plan's `DailyMinutes`.
+  - `/plans` — Lists the signed-in user's study plans with progress and quick links to study or edit.
+  - `/plans/new` — Form for `Subject` (theme), `Goal`, and `DailyMinutes` (optional `Title`) -> generates an editable plan.
+  - `/plans/:planId/edit` — Editable prerequisite-ordered concept list with DAG validation feedback and delete plan option.
+  - `/concepts/:conceptId/study` — Structured lesson view (`Explanation`, `Example`, `CommonMistakes`, `Summary`) with optional **"Regenerate Lesson"** button (confirmation + AI limit feedback), followed by the lesson-grounded quiz with **"I don't know"** and **"Question has an error"** buttons, related lesson excerpt panel on incorrect/"I don't know" answers, and completion summary (enabled only once every question is answered or contested).
+  - `/account` — Account summary, Logout button, and confirmed Delete Account & Data action.
+  - `/admin` (`Admin` only) — Users table (block/unblock, per-user limits), Beta Invites management, aggregate Usage & Estimated Cost, Global Limits & Pause AI Generation toggle, and Audit Log viewer.
+
+## 4. MVP Acceptance Criteria
+- Uninvited Google account cannot sign in (no `User` row created and no session cookie issued).
+- OIDC login rejects non-local `returnUrl` values (no Open Redirect).
+- Regular `Learner` user receives `403 Forbidden` on every `/api/admin/**` route.
+- One user cannot read, modify, or delete another user's plans, concepts, lessons, quizzes, sessions, or reviews (`404 Not Found`).
+- Blocked user is denied immediately on the very next request (`403 Forbidden`, `code: "account_blocked"`) across study, AI, and admin routes and cannot generate AI content, while remaining able to call `POST /api/auth/logout` and `DELETE /api/account`.
+- Revoking an `Accepted` invite returns `409 Conflict`; admin self-blocking returns `409 Conflict`.
+- Client-supplied AI API key, `BaseUrl`, or `Model` via header, body, or query is rejected with `400 Bad Request`, and any legacy `cadence_study_ai_config` entry is cleared from `localStorage` on startup.
+- Globally paused AI generation returns `503 Service Unavailable`; rate, attempt, token, concurrency, or global daily spend cap violations return `429 Too Many Requests` with `Retry-After`, `retryAt`, and `limitType`.
+- Admin API and UI never expose `AiProviderOptions.ApiKey` or any user study content, and record every mutating admin action in `AdminAuditLog`.
+- Study flow & learning correctness: editable prerequisite-ordered plans validate as acyclic DAGs (max `20` plans/user, `1..20` concepts/plan); lessons are generated on demand in the learner's input language, validated, sanitized, and persisted (supporting explicit in-place regeneration with `Version`); "Today" lists pending reviews (including due `Mastered` maintenance reviews) before unlocked new content (prerequisites at `MasteryProbability >= 0.60`), consolidating per-plan `DailyMinutes` on canonical UTC day; incorrect and "I don't know" answers display a sanitized `RelatedExcerpt` grounded in the saved `ConceptLesson` (literal match or deterministic leading-section fallback); duplicate answers or duplicate `/complete` calls in a `QuizSession` return `409 Conflict`, and completing with unanswered questions returns `400 Bad Request`; BKT uses configurable defaults (`0.50`, `0.25`, `0.10`, `0.10`) and maps to SM-2 without deadline clamping; "Mastered" requires mastery `>= 0.95` plus correct answers on 2 different UTC days with 2 different questions; contested questions leave mastery, scheduling, and mastery evidence unchanged.
+- Self-service account deletion removes the user and all owned study data, revokes the user's `Accepted` invite so re-entry requires a new invite (except server-configured `Auth:InitialAdminEmail`), and invalidates the session; API keys and OIDC/session/CSRF tokens are never written to logs.
