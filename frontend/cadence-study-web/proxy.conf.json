@@ -1,8 +1,9 @@
 {
   "/api": {
-    "target": "https://localhost:7068",
+    "target": "http://localhost:5043",
     "secure": false,
     "changeOrigin": false,
+    "xfwd": true,
     "logLevel": "info"
   }
 }

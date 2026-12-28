@@ -14,7 +14,7 @@ interface EditableConcept {
   description: string;
   orderIndex: number;
   estimatedMinutes: number;
-  prerequisiteConceptIds: string[];
+  prerequisiteIds: string[];
   masteryProbability: number;
   isMastered: boolean;
   hasLesson: boolean;
@@ -270,7 +270,7 @@ export class PlanEditComponent implements OnInit {
           description: c.description,
           orderIndex: c.orderIndex,
           estimatedMinutes: c.estimatedMinutes,
-          prerequisiteConceptIds: [...c.prerequisiteConceptIds],
+          prerequisiteIds: [...c.prerequisiteIds],
           masteryProbability: c.masteryProbability,
           isMastered: c.isMastered,
           hasLesson: c.hasLesson,
@@ -292,7 +292,7 @@ export class PlanEditComponent implements OnInit {
         description: '',
         orderIndex: list.length + 1,
         estimatedMinutes: 15,
-        prerequisiteConceptIds: [],
+        prerequisiteIds: [],
         masteryProbability: 0.5,
         isMastered: false,
         hasLesson: false,
@@ -337,7 +337,7 @@ export class PlanEditComponent implements OnInit {
           description: c.description.trim(),
           orderIndex: idx + 1,
           estimatedMinutes: c.estimatedMinutes,
-          prerequisiteConceptIds: c.prerequisiteConceptIds,
+          prerequisiteIds: c.prerequisiteIds,
         })),
       });
       this.plan.set(updated);
@@ -348,7 +348,7 @@ export class PlanEditComponent implements OnInit {
           description: c.description,
           orderIndex: c.orderIndex,
           estimatedMinutes: c.estimatedMinutes,
-          prerequisiteConceptIds: [...c.prerequisiteConceptIds],
+          prerequisiteIds: [...c.prerequisiteIds],
           masteryProbability: c.masteryProbability,
           isMastered: c.isMastered,
           hasLesson: c.hasLesson,

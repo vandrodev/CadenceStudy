@@ -21,10 +21,8 @@ public sealed class ListAuditLogsHandler(AppDbContext dbContext)
     {
         var take = Math.Clamp(limit ?? DefaultLimit, 1, MaxLimit);
 
-        return await dbContext.AdminAuditLogs
+        return (await dbContext.AdminAuditLogs
             .AsNoTracking()
-            .OrderByDescending(l => l.CreatedAt)
-            .Take(take)
             .Select(l => new AdminAuditLogItem(
                 l.Id,
                 l.AdminUserId,
@@ -33,7 +31,10 @@ public sealed class ListAuditLogsHandler(AppDbContext dbContext)
                 l.TargetId,
                 l.DetailsJson,
                 l.CreatedAt))
-            .ToListAsync(cancellationToken);
+            .ToListAsync(cancellationToken))
+            .OrderByDescending(l => l.CreatedAt)
+            .Take(take)
+            .ToList();
     }
 }
 

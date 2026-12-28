@@ -29,10 +29,12 @@ export interface AdminUsageSummary {
   utcDate: string;
   isAiGenerationPaused: boolean;
   aiPauseReason: string | null;
-  totalCalls: number;
-  totalInputTokens: number;
-  totalOutputTokens: number;
-  estimatedSpendUsd: number;
+  totalCallsToday: number;
+  completedCallsToday: number;
+  activeReservedCalls: number;
+  inputTokensToday: number;
+  outputTokensToday: number;
+  estimatedSpendTodayUsd: number;
   globalDailySpendCapUsd: number;
   remainingDailySpendCapUsd: number;
 }
@@ -63,8 +65,8 @@ export class AdminService {
   private readonly http = inject(HttpClient);
   private readonly apiBase = environment.apiBaseUrl;
 
-  listUsers(): Promise<{ items: AdminUserItem[] }> {
-    return firstValueFrom(this.http.get<{ items: AdminUserItem[] }>(`${this.apiBase}/api/admin/users`));
+  listUsers(): Promise<AdminUserItem[]> {
+    return firstValueFrom(this.http.get<AdminUserItem[]>(`${this.apiBase}/api/admin/users`));
   }
 
   blockUser(userId: string, reason?: string): Promise<void> {
@@ -92,9 +94,9 @@ export class AdminService {
     );
   }
 
-  listInvites(): Promise<{ items: BetaInviteItem[] }> {
+  listInvites(): Promise<BetaInviteItem[]> {
     return firstValueFrom(
-      this.http.get<{ items: BetaInviteItem[] }>(`${this.apiBase}/api/admin/invites`)
+      this.http.get<BetaInviteItem[]>(`${this.apiBase}/api/admin/invites`)
     );
   }
 
@@ -131,9 +133,9 @@ export class AdminService {
     );
   }
 
-  listAuditLogs(): Promise<{ items: AdminAuditLogItem[] }> {
+  listAuditLogs(): Promise<AdminAuditLogItem[]> {
     return firstValueFrom(
-      this.http.get<{ items: AdminAuditLogItem[] }>(`${this.apiBase}/api/admin/audit-logs`)
+      this.http.get<AdminAuditLogItem[]>(`${this.apiBase}/api/admin/audit-logs`)
     );
   }
 }

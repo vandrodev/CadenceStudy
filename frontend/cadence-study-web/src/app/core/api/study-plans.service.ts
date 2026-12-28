@@ -26,7 +26,7 @@ export interface StudyConceptDetail {
   description: string;
   orderIndex: number;
   estimatedMinutes: number;
-  prerequisiteConceptIds: string[];
+  prerequisiteIds: string[];
   masteryProbability: number;
   isMastered: boolean;
   repetitions: number;
@@ -62,7 +62,7 @@ export interface UpdateStudyConceptPayload {
   description: string;
   orderIndex: number;
   estimatedMinutes: number;
-  prerequisiteConceptIds: string[];
+  prerequisiteIds: string[];
 }
 
 export interface UpdateStudyPlanPayload {
