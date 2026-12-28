@@ -83,7 +83,7 @@ public class TodayQueueSelectorTests
     }
 
     private static DateTimeOffset TodayOffset(int days) =>
-        new(Today.AddDays(days).ToDateTime(TimeOnly.Noon), TimeSpan.Zero);
+        new(Today.AddDays(days).ToDateTime(new TimeOnly(12, 0)), TimeSpan.Zero);
 
     private static StudyConcept CreateConcept(
         Guid planId,

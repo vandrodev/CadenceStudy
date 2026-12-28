@@ -92,6 +92,6 @@ public class MasteryEvaluatorTests
             QuestionHash = hash,
             Outcome = outcome,
             AttemptDate = date,
-            AttemptedAt = new DateTimeOffset(date.ToDateTime(TimeOnly.Noon), TimeSpan.Zero)
+            AttemptedAt = new DateTimeOffset(date.ToDateTime(new TimeOnly(12, 0)), TimeSpan.Zero)
         };
 }
