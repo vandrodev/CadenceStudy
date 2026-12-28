@@ -56,7 +56,7 @@ import { extractProblemMessage } from '../../core/models/problem-details.model';
   `,
   styles: `
     .login-wrapper {
-      min-height: calc(100vh - 4rem);
+      min-height: calc(100vh - 4.75rem);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -100,6 +100,7 @@ import { extractProblemMessage } from '../../core/models/problem-details.model';
       margin: 0.15rem 0 0;
       font-size: 0.88rem;
       color: var(--text-secondary);
+      text-wrap: balance;
     }
 
     .login-copy {
@@ -117,6 +118,24 @@ import { extractProblemMessage } from '../../core/models/problem-details.model';
       display: flex;
       gap: 0.75rem;
       flex-wrap: wrap;
+
+      .btn {
+        flex: 1 1 auto;
+      }
+    }
+
+    @media (max-width: 480px) {
+      .login-card {
+        padding: 1.5rem;
+      }
+
+      .blocked-actions {
+        flex-direction: column;
+
+        .btn {
+          width: 100%;
+        }
+      }
     }
   `,
 })

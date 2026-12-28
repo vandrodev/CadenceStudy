@@ -77,9 +77,11 @@ import { extractProblemMessage } from '../../core/models/problem-details.model';
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 1rem;
+      flex-wrap: wrap;
+      gap: 0.5rem 1rem;
       padding-bottom: 0.65rem;
       border-bottom: 1px solid var(--border-color);
+      overflow-wrap: anywhere;
     }
     .label {
       color: var(--text-secondary);

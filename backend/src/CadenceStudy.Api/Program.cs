@@ -213,6 +213,14 @@ builder.Services.AddScoped<CompleteQuizSessionHandler>();
 builder.Services.AddScoped<GetDailyQueueHandler>();
 builder.Services.AddScoped<GenerateTopicQuizHandler>();
 builder.Services.AddScoped<SubmitReviewHandler>();
+builder.Services.AddScoped<ListUsersHandler>();
+builder.Services.AddScoped<SetUserBlockStatusHandler>();
+builder.Services.AddScoped<UpdateUserLimitsHandler>();
+builder.Services.AddScoped<ManageInvitesHandler>();
+builder.Services.AddScoped<GetUsageSummaryHandler>();
+builder.Services.AddScoped<UpdateGlobalLimitsHandler>();
+builder.Services.AddScoped<SetAiGenerationStatusHandler>();
+builder.Services.AddScoped<ListAuditLogsHandler>();
 
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
     ?? ["https://localhost:4200"];

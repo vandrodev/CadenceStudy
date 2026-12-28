@@ -290,6 +290,7 @@ import { extractProblemMessage } from '../../core/models/problem-details.model';
     }
     .pre-wrap {
       white-space: pre-wrap;
+      overflow-wrap: anywhere;
     }
     .quiz-cta {
       padding: 1.25rem 1.5rem;
