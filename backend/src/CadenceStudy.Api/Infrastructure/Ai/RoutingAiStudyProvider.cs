@@ -26,6 +26,26 @@ public sealed class RoutingAiStudyProvider(
         return ResolveProvider().GenerateQuizAsync(topicTitle, topicSummary, questionCount, ct);
     }
 
+    public Task<AiGenerationResult<GeneratedLessonDraft>> GenerateLessonAsync(
+        string subject,
+        string goal,
+        string conceptTitle,
+        string conceptDescription,
+        CancellationToken ct = default)
+    {
+        return ResolveProvider().GenerateLessonAsync(subject, goal, conceptTitle, conceptDescription, ct);
+    }
+
+    public Task<AiGenerationResult<IReadOnlyList<GeneratedQuizQuestionDraft>>> GenerateGroundedQuizAsync(
+        string conceptTitle,
+        ConceptLesson lesson,
+        int questionCount,
+        IReadOnlyCollection<string> excludedQuestionHashes,
+        CancellationToken ct = default)
+    {
+        return ResolveProvider().GenerateGroundedQuizAsync(conceptTitle, lesson, questionCount, excludedQuestionHashes, ct);
+    }
+
     private IAiStudyProvider ResolveProvider()
     {
         return requestContext.Resolve().HasApiKey
