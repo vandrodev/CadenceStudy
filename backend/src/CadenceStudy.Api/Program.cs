@@ -1,6 +1,14 @@
 using System.Security.Claims;
 using CadenceStudy.Api.Domain.Providers;
 using CadenceStudy.Api.Features.Account.DeleteAccount;
+using CadenceStudy.Api.Features.Admin.GetUsageSummary;
+using CadenceStudy.Api.Features.Admin.ListAuditLogs;
+using CadenceStudy.Api.Features.Admin.ListUsers;
+using CadenceStudy.Api.Features.Admin.ManageInvites;
+using CadenceStudy.Api.Features.Admin.SetAiGenerationStatus;
+using CadenceStudy.Api.Features.Admin.SetUserBlockStatus;
+using CadenceStudy.Api.Features.Admin.UpdateGlobalLimits;
+using CadenceStudy.Api.Features.Admin.UpdateUserLimits;
 using CadenceStudy.Api.Features.Auth.GetCurrentUser;
 using CadenceStudy.Api.Features.Auth.LoginGoogle;
 using CadenceStudy.Api.Features.Auth.Logout;
@@ -11,6 +19,7 @@ using CadenceStudy.Api.Features.StudyPlans.CreateStudyPlan;
 using CadenceStudy.Api.Features.StudyPlans.ListStudyPlans;
 using CadenceStudy.Api.Infrastructure.Ai;
 using CadenceStudy.Api.Infrastructure.Auth;
+using CadenceStudy.Api.Infrastructure.Limits;
 using CadenceStudy.Api.Infrastructure.Persistence;
 using CadenceStudy.Api.Infrastructure.Security;
 using Microsoft.AspNetCore.Authentication;
@@ -233,6 +242,15 @@ app.MapLoginGoogle();
 app.MapGetCurrentUser();
 app.MapLogout();
 app.MapDeleteAccount();
+
+app.MapListAdminUsers();
+app.MapSetUserBlockStatus();
+app.MapUpdateUserLimits();
+app.MapManageInvites();
+app.MapGetUsageSummary();
+app.MapUpdateGlobalLimits();
+app.MapSetAiGenerationStatus();
+app.MapListAuditLogs();
 
 app.MapCreateStudyPlan();
 app.MapListStudyPlans();
