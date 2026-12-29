@@ -72,6 +72,7 @@ builder.Services.Configure<AiProviderOptions>(
 
 var authOptions = builder.Configuration.GetSection(AuthOptions.SectionName).Get<AuthOptions>() ?? new AuthOptions();
 var isDevelopment = builder.Environment.IsDevelopment();
+var isDevLoginEnabled = isDevelopment && authOptions.DevLoginEnabled;
 
 builder.Services.AddAntiforgery(options =>
 {
@@ -163,7 +164,7 @@ if (!string.IsNullOrWhiteSpace(authOptions.Google.ClientId) &&
                     return;
                 }
 
-                if (isDevelopment && result.User.Role == UserRole.Admin)
+                if (isDevLoginEnabled && result.User.Role == UserRole.Admin)
                 {
                     var dbContext = context.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
                     await DevelopmentDataSeeder.EnsureSampleDataAsync(
@@ -253,7 +254,7 @@ var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get
 
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
 {
-    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    ForwardedHeadersConfigurator.Configure(options, builder.Configuration);
 });
 
 builder.Services.AddCors(options =>
@@ -297,8 +298,8 @@ app.UseMiddleware<SessionStateValidationMiddleware>();
 app.UseMiddleware<CsrfValidationMiddleware>();
 app.UseAuthorization();
 
-app.MapAuthConfig(isDevelopment);
-if (app.Environment.IsDevelopment())
+app.MapAuthConfig();
+if (isDevLoginEnabled)
 {
     app.MapDevLogin();
 }

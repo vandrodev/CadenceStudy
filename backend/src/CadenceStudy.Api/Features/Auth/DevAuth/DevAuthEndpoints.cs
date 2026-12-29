@@ -1,3 +1,4 @@
+using System.Net;
 using System.Security.Claims;
 using CadenceStudy.Api.Infrastructure.Auth;
 using CadenceStudy.Api.Infrastructure.Persistence;
@@ -11,15 +12,44 @@ public sealed record AuthConfigResponse(bool GoogleConfigured, bool DevLoginEnab
 
 public static class DevAuthEndpoints
 {
-    public static IEndpointRouteBuilder MapAuthConfig(this IEndpointRouteBuilder app, bool isDevelopment)
+    public static bool IsLoopbackAddress(IPAddress? remoteIp)
     {
-        app.MapGet("/api/auth/config", (IOptions<AuthOptions> authOptions) =>
+        if (remoteIp is null)
+        {
+            return false;
+        }
+
+        if (remoteIp.IsIPv4MappedToIPv6)
+        {
+            remoteIp = remoteIp.MapToIPv4();
+        }
+
+        return IPAddress.IsLoopback(remoteIp);
+    }
+
+    public static bool IsDevLoginEnabledForRequest(
+        bool isDevelopment,
+        bool devLoginConfigured,
+        IPAddress? remoteIp) =>
+        isDevelopment && devLoginConfigured && IsLoopbackAddress(remoteIp);
+
+    public static IEndpointRouteBuilder MapAuthConfig(this IEndpointRouteBuilder app)
+    {
+        app.MapGet("/api/auth/config", (
+            HttpContext httpContext,
+            IHostEnvironment environment,
+            IOptions<AuthOptions> authOptions) =>
         {
             var googleConfigured =
                 !string.IsNullOrWhiteSpace(authOptions.Value.Google.ClientId) &&
                 !string.IsNullOrWhiteSpace(authOptions.Value.Google.ClientSecret);
 
-            return Results.Ok(new AuthConfigResponse(googleConfigured, isDevelopment));
+            var devLoginEnabled = IsDevLoginEnabledForRequest(
+                environment.IsDevelopment(),
+                authOptions.Value.DevLoginEnabled,
+                httpContext.Connection.RemoteIpAddress);
+
+            return Results.Ok(new AuthConfigResponse(googleConfigured, devLoginEnabled));
         })
         .AllowAnonymous()
         .WithName("GetAuthConfig")
@@ -31,17 +61,33 @@ public static class DevAuthEndpoints
 
     /// <summary>
     /// Development-only local login endpoint that provisions/signs in as the seeded Dev Admin
-    /// with fake sample data so local developers can test all screens without Google OAuth.
-    /// Never mapped outside Development.
+    /// with sample data so local developers can test all screens without Google OAuth.
+    /// Requires all three locks: Development environment, Auth:DevLoginEnabled=true, and loopback remote IP.
     /// </summary>
     public static IEndpointRouteBuilder MapDevLogin(this IEndpointRouteBuilder app)
     {
         app.MapGet("/api/auth/dev-login", async (
             string? returnUrl,
             HttpContext httpContext,
+            IHostEnvironment environment,
+            IOptions<AuthOptions> authOptions,
             AppDbContext dbContext,
             TimeProvider timeProvider) =>
         {
+            if (!IsDevLoginEnabledForRequest(
+                    environment.IsDevelopment(),
+                    authOptions.Value.DevLoginEnabled,
+                    httpContext.Connection.RemoteIpAddress))
+            {
+                await ProblemDetailsWriter.WriteAsync(
+                    httpContext,
+                    StatusCodes.Status403Forbidden,
+                    "Forbidden",
+                    "Development login is disabled for this environment, configuration, or remote address.",
+                    code: "dev_login_forbidden");
+                return Results.Empty;
+            }
+
             var admin = await DevelopmentDataSeeder.EnsureDevAdminAndSeedAsync(
                 dbContext,
                 timeProvider,
@@ -69,7 +115,8 @@ public static class DevAuthEndpoints
         .AllowAnonymous()
         .WithName("DevLogin")
         .WithTags("Auth")
-        .Produces(StatusCodes.Status302Found);
+        .Produces(StatusCodes.Status302Found)
+        .Produces(StatusCodes.Status403Forbidden);
 
         return app;
     }
