@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using CadenceStudy.Api.Domain.Entities;
 using CadenceStudy.Api.Domain.Providers;
 using CadenceStudy.Api.Features.Account.DeleteAccount;
 using CadenceStudy.Api.Features.Admin.GetUsageSummary;
@@ -9,6 +10,7 @@ using CadenceStudy.Api.Features.Admin.SetAiGenerationStatus;
 using CadenceStudy.Api.Features.Admin.SetUserBlockStatus;
 using CadenceStudy.Api.Features.Admin.UpdateGlobalLimits;
 using CadenceStudy.Api.Features.Admin.UpdateUserLimits;
+using CadenceStudy.Api.Features.Auth.DevAuth;
 using CadenceStudy.Api.Features.Auth.GetCurrentUser;
 using CadenceStudy.Api.Features.Auth.LoginGoogle;
 using CadenceStudy.Api.Features.Auth.Logout;
@@ -34,6 +36,7 @@ using CadenceStudy.Api.Infrastructure.Security;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
@@ -69,6 +72,7 @@ builder.Services.Configure<AiProviderOptions>(
 
 var authOptions = builder.Configuration.GetSection(AuthOptions.SectionName).Get<AuthOptions>() ?? new AuthOptions();
 var isDevelopment = builder.Environment.IsDevelopment();
+var isDevLoginEnabled = isDevelopment && authOptions.DevLoginEnabled;
 
 builder.Services.AddAntiforgery(options =>
 {
@@ -128,6 +132,10 @@ if (!string.IsNullOrWhiteSpace(authOptions.Google.ClientId) &&
         options.Scope.Add("email");
         options.Scope.Add("profile");
         options.SignInScheme = AuthConstants.CookieScheme;
+        options.CorrelationCookie.SameSite = SameSiteMode.Lax;
+        options.CorrelationCookie.SecurePolicy = isDevelopment ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
+        options.NonceCookie.SameSite = SameSiteMode.Lax;
+        options.NonceCookie.SecurePolicy = isDevelopment ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
 
         options.Events = new OpenIdConnectEvents
         {
@@ -156,6 +164,16 @@ if (!string.IsNullOrWhiteSpace(authOptions.Google.ClientId) &&
                     return;
                 }
 
+                if (isDevLoginEnabled && result.User.Role == UserRole.Admin)
+                {
+                    var dbContext = context.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
+                    await DevelopmentDataSeeder.EnsureSampleDataAsync(
+                        dbContext,
+                        result.User.Id,
+                        timeProvider,
+                        context.HttpContext.RequestAborted);
+                }
+
                 var issuedAtUnix = timeProvider.GetUtcNow().ToUnixTimeSeconds().ToString();
                 var claims = new[]
                 {
@@ -175,6 +193,13 @@ if (!string.IsNullOrWhiteSpace(authOptions.Google.ClientId) &&
             },
             OnRemoteFailure = context =>
             {
+                var logger = context.HttpContext.RequestServices
+                    .GetRequiredService<ILoggerFactory>()
+                    .CreateLogger("GoogleOidc");
+                logger.LogWarning(
+                    "Google OIDC remote authentication failed: {FailureMessage}",
+                    context.Failure?.Message ?? "Unknown error");
+
                 context.Response.Redirect($"/login?error={AuthErrorCodes.AuthFailed}");
                 context.HandleResponse();
                 return Task.CompletedTask;
@@ -213,9 +238,24 @@ builder.Services.AddScoped<CompleteQuizSessionHandler>();
 builder.Services.AddScoped<GetDailyQueueHandler>();
 builder.Services.AddScoped<GenerateTopicQuizHandler>();
 builder.Services.AddScoped<SubmitReviewHandler>();
+builder.Services.AddScoped<ListUsersHandler>();
+builder.Services.AddScoped<SetUserBlockStatusHandler>();
+builder.Services.AddScoped<UpdateUserLimitsHandler>();
+builder.Services.AddScoped<ManageInvitesHandler>();
+builder.Services.AddScoped<GetUsageSummaryHandler>();
+builder.Services.AddScoped<UpdateGlobalLimitsHandler>();
+builder.Services.AddScoped<SetAiGenerationStatusHandler>();
+builder.Services.AddScoped<ListAuditLogsHandler>();
 
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
-    ?? ["https://localhost:4200"];
+    ?? (isDevelopment
+        ? ["https://localhost:4200", "http://localhost:4200"]
+        : ["https://localhost:4200"]);
+
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    ForwardedHeadersConfigurator.Configure(options, builder.Configuration);
+});
 
 builder.Services.AddCors(options =>
 {
@@ -236,6 +276,7 @@ using (var scope = app.Services.CreateScope())
     dbContext.Database.Migrate();
 }
 
+app.UseForwardedHeaders();
 app.UseExceptionHandler();
 app.UseMiddleware<SecurityHeadersMiddleware>();
 
@@ -247,9 +288,9 @@ if (app.Environment.IsDevelopment())
 else
 {
     app.UseHsts();
+    app.UseHttpsRedirection();
 }
 
-app.UseHttpsRedirection();
 app.UseCors(angularCorsPolicy);
 app.UseMiddleware<ForbiddenAiOverrideMiddleware>();
 app.UseAuthentication();
@@ -257,6 +298,11 @@ app.UseMiddleware<SessionStateValidationMiddleware>();
 app.UseMiddleware<CsrfValidationMiddleware>();
 app.UseAuthorization();
 
+app.MapAuthConfig();
+if (isDevLoginEnabled)
+{
+    app.MapDevLogin();
+}
 app.MapLoginGoogle();
 app.MapGetCurrentUser();
 app.MapLogout();

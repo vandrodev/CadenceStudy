@@ -166,8 +166,8 @@ import { extractProblemMessage } from '../../core/models/problem-details.model';
       }
     }
     .queue-main {
-      flex: 1;
-      min-width: 240px;
+      flex: 1 1 240px;
+      min-width: 0;
     }
     .meta-row {
       display: flex;

@@ -40,10 +40,11 @@ public sealed class ListUsersHandler(AppDbContext dbContext, TimeProvider timePr
             })
             .ToDictionaryAsync(x => x.UserId, cancellationToken);
 
-        var users = await dbContext.Users
+        var users = (await dbContext.Users
             .AsNoTracking()
+            .ToListAsync(cancellationToken))
             .OrderByDescending(u => u.CreatedAt)
-            .ToListAsync(cancellationToken);
+            .ToList();
 
         return users.Select(u =>
         {

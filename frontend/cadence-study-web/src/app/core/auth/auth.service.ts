@@ -4,7 +4,7 @@ import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { isAccountBlockedError } from '../models/problem-details.model';
-import { CurrentUser } from './auth.model';
+import { AuthConfig, CurrentUser } from './auth.model';
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
@@ -57,12 +57,28 @@ export class AuthService {
     this.loadedSignal.set(true);
   }
 
+  async getAuthConfig(): Promise<AuthConfig> {
+    try {
+      return await firstValueFrom(this.http.get<AuthConfig>(`${this.apiBase}/api/auth/config`));
+    } catch {
+      return { googleConfigured: true, devLoginEnabled: false };
+    }
+  }
+
   getGoogleLoginUrl(returnUrl = '/today'): string {
-    const safeReturn =
-      returnUrl.startsWith('/') && !returnUrl.startsWith('//') && !returnUrl.startsWith('/\\')
-        ? returnUrl
-        : '/today';
+    const safeReturn = this.sanitizeReturnUrl(returnUrl);
     return `${this.apiBase}/api/auth/login/google?returnUrl=${encodeURIComponent(safeReturn)}`;
+  }
+
+  getDevLoginUrl(returnUrl = '/today'): string {
+    const safeReturn = this.sanitizeReturnUrl(returnUrl);
+    return `${this.apiBase}/api/auth/dev-login?returnUrl=${encodeURIComponent(safeReturn)}`;
+  }
+
+  private sanitizeReturnUrl(returnUrl: string): string {
+    return returnUrl.startsWith('/') && !returnUrl.startsWith('//') && !returnUrl.startsWith('/\\')
+      ? returnUrl
+      : '/today';
   }
 
   async logout(): Promise<void> {

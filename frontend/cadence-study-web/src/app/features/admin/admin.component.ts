@@ -47,9 +47,9 @@ import { extractProblemMessage } from '../../core/models/problem-details.model';
               </div>
             }
             <div class="stats-grid">
-              <div><strong>{{ u.totalCalls }}</strong><span>Calls Today</span></div>
-              <div><strong>{{ u.totalInputTokens + u.totalOutputTokens }}</strong><span>Tokens Used</span></div>
-              <div><strong>{{ u.estimatedSpendUsd | currency:'USD':'symbol':'1.2-4' }}</strong><span>Estimated Spend</span></div>
+              <div><strong>{{ u.totalCallsToday }}</strong><span>Calls Today</span></div>
+              <div><strong>{{ u.inputTokensToday + u.outputTokensToday }}</strong><span>Tokens Used</span></div>
+              <div><strong>{{ u.estimatedSpendTodayUsd | currency:'USD':'symbol':'1.2-4' }}</strong><span>Estimated Spend</span></div>
               <div><strong>{{ u.remainingDailySpendCapUsd | currency:'USD':'symbol':'1.2-4' }}</strong><span>Remaining Cap</span></div>
             </div>
           </section>
@@ -266,10 +266,10 @@ export class AdminComponent implements OnInit {
         this.admin.getUsage(),
         this.admin.listAuditLogs(),
       ]);
-      this.users.set(users.items);
-      this.invites.set(invites.items);
+      this.users.set(users);
+      this.invites.set(invites);
       this.usage.set(usage);
-      this.auditLogs.set(logs.items);
+      this.auditLogs.set(logs);
     } catch (err) {
       this.error.set(extractProblemMessage(err, 'Failed to load admin data.'));
     } finally {

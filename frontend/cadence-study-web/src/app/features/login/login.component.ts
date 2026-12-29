@@ -46,6 +46,16 @@ import { extractProblemMessage } from '../../core/models/problem-details.model';
           <a class="btn btn-primary google-btn" [href]="loginUrl()">
             Continue with Google
           </a>
+
+          @if (devLoginEnabled()) {
+            <a class="btn btn-secondary google-btn" [href]="devLoginUrl()">
+              Continue as Dev Admin (Local)
+            </a>
+            <p class="dev-hint">
+              Development mode only: signs in as a local Admin with sample plans, lessons, invites,
+              and audit data.
+            </p>
+          }
         }
 
         @if (actionError()) {
@@ -56,7 +66,7 @@ import { extractProblemMessage } from '../../core/models/problem-details.model';
   `,
   styles: `
     .login-wrapper {
-      min-height: calc(100vh - 4rem);
+      min-height: calc(100vh - 4.75rem);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -100,6 +110,7 @@ import { extractProblemMessage } from '../../core/models/problem-details.model';
       margin: 0.15rem 0 0;
       font-size: 0.88rem;
       color: var(--text-secondary);
+      text-wrap: balance;
     }
 
     .login-copy {
@@ -113,10 +124,35 @@ import { extractProblemMessage } from '../../core/models/problem-details.model';
       padding: 0.72rem 1rem;
     }
 
+    .dev-hint {
+      margin: -0.5rem 0 0;
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      text-align: center;
+    }
+
     .blocked-actions {
       display: flex;
       gap: 0.75rem;
       flex-wrap: wrap;
+
+      .btn {
+        flex: 1 1 auto;
+      }
+    }
+
+    @media (max-width: 480px) {
+      .login-card {
+        padding: 1.5rem;
+      }
+
+      .blocked-actions {
+        flex-direction: column;
+
+        .btn {
+          width: 100%;
+        }
+      }
     }
   `,
 })
@@ -128,30 +164,44 @@ export class LoginComponent implements OnInit {
   protected readonly returnUrl = signal<string>('/today');
   protected readonly deleting = signal<boolean>(false);
   protected readonly actionError = signal<string | null>(null);
+  protected readonly googleConfigured = signal<boolean>(true);
+  protected readonly devLoginEnabled = signal<boolean>(false);
 
-  ngOnInit(): void {
+  async ngOnInit(): Promise<void> {
     const query = this.route.snapshot.queryParamMap;
     this.errorCode.set(query.get('error'));
     const nextUrl = query.get('returnUrl');
     if (nextUrl && nextUrl.startsWith('/') && !nextUrl.startsWith('//') && !nextUrl.startsWith('/\\')) {
       this.returnUrl.set(nextUrl);
     }
+
+    const config = await this.auth.getAuthConfig();
+    this.googleConfigured.set(config.googleConfigured);
+    this.devLoginEnabled.set(config.devLoginEnabled);
   }
 
   protected loginUrl(): string {
     return this.auth.getGoogleLoginUrl(this.returnUrl());
   }
 
+  protected devLoginUrl(): string {
+    return this.auth.getDevLoginUrl(this.returnUrl());
+  }
+
   protected errorMessage(): string | null {
     switch (this.errorCode()) {
+      case 'google_not_configured':
+        return 'Google sign-in is not configured on the server yet. Set Auth:Google:ClientId and Auth:Google:ClientSecret.';
       case 'invite_required':
         return 'This email is not invited to the beta yet. Please contact an administrator to request an invite.';
       case 'email_unverified':
         return 'Your Google account email must be verified before signing in.';
       case 'auth_failed':
-        return 'Authentication failed. Please try signing in again.';
+        return 'Authentication failed. Check the authorized redirect URI and backend logs, then try again.';
       default:
-        return null;
+        return this.googleConfigured()
+          ? null
+          : 'Google sign-in is not configured on this server yet.';
     }
   }
 

@@ -6,3 +6,8 @@ export interface CurrentUser {
   email: string;
   role: UserRole;
 }
+
+export interface AuthConfig {
+  googleConfigured: boolean;
+  devLoginEnabled: boolean;
+}

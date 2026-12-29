@@ -12,11 +12,18 @@ public static class LoginGoogleEndpoint
     {
         app.MapGet("/api/auth/login/google", (
             string? returnUrl,
+            HttpRequest request,
             IOptions<AuthOptions> authOptions) =>
         {
             if (string.IsNullOrWhiteSpace(authOptions.Value.Google.ClientId) ||
                 string.IsNullOrWhiteSpace(authOptions.Value.Google.ClientSecret))
             {
+                var accept = request.Headers.Accept.ToString();
+                if (accept.Contains("text/html", StringComparison.OrdinalIgnoreCase))
+                {
+                    return Results.Redirect("/login?error=google_not_configured");
+                }
+
                 return Results.Problem(
                     statusCode: StatusCodes.Status503ServiceUnavailable,
                     title: "Google sign-in is not configured",

@@ -6,6 +6,7 @@ public sealed class AuthOptions
 
     public GoogleAuthOptions Google { get; set; } = new();
     public string? InitialAdminEmail { get; set; }
+    public bool DevLoginEnabled { get; set; } = false;
     public SessionOptions Session { get; set; } = new();
 }
 

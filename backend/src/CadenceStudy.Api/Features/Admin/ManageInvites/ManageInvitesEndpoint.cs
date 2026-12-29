@@ -25,10 +25,11 @@ public sealed class ManageInvitesHandler(AppDbContext dbContext, TimeProvider ti
 {
     public async Task<IReadOnlyList<InviteItem>> ListAsync(CancellationToken cancellationToken)
     {
-        var invites = await dbContext.BetaInvites
+        var invites = (await dbContext.BetaInvites
             .AsNoTracking()
+            .ToListAsync(cancellationToken))
             .OrderByDescending(i => i.CreatedAt)
-            .ToListAsync(cancellationToken);
+            .ToList();
 
         return invites.Select(ToItem).ToList();
     }
