@@ -18,6 +18,32 @@ public sealed class OpenAiCompatibleStudyProvider(
         PropertyNameCaseInsensitive = true
     };
 
+    public async Task<AiGenerationResult<IReadOnlyList<GeneratedConceptDraft>>> GeneratePlanAsync(
+        string subject,
+        string goal,
+        int dailyMinutes,
+        CancellationToken ct = default)
+    {
+        var systemPrompt =
+            "You are an expert study curriculum designer. Write all concept titles and descriptions in the SAME language as the learner's subject and goal. " +
+            "Respond ONLY with a valid JSON object matching this exact schema: " +
+            "{\"concepts\":[{\"title\":\"string\",\"description\":\"string\",\"estimatedMinutes\":15,\"prerequisiteIndices\":[0]}]}. " +
+            "Include between 1 and 20 ordered concepts forming an acyclic DAG where every prerequisiteIndex is a 0-based index strictly less than the current concept's index. " +
+            "Each estimatedMinutes must be an integer between 5 and 60. Do not include markdown fences or extra text.";
+
+        var userPrompt =
+            $"Subject: {subject}\nGoal: {goal}\nDaily study minutes: {dailyMinutes}\n" +
+            "Create a prerequisite-ordered study plan with concise titles (max 150 chars) and actionable descriptions (max 500 chars).";
+
+        var completion = await SendChatCompletionWithUsageAsync(systemPrompt, userPrompt, ct);
+        var concepts = ParsePlanConcepts(completion.Content);
+        return new AiGenerationResult<IReadOnlyList<GeneratedConceptDraft>>(
+            concepts,
+            completion.InputTokens,
+            completion.OutputTokens,
+            completion.Model);
+    }
+
     public async Task<IReadOnlyList<GeneratedTopic>> GenerateTopicsAsync(
         string subjectPrompt,
         DateOnly targetDeadline,
@@ -197,6 +223,54 @@ public sealed class OpenAiCompatibleStudyProvider(
 
         var model = string.IsNullOrWhiteSpace(completion.Model) ? settings.Model : completion.Model.Trim();
         return new ChatCompletionResult(content, inputTokens, outputTokens, model);
+    }
+
+    private static IReadOnlyList<GeneratedConceptDraft> ParsePlanConcepts(string rawContent)
+    {
+        var cleaned = StripMarkdownCodeFences(rawContent);
+
+        List<PlanConceptDto>? items;
+        if (cleaned.StartsWith('['))
+        {
+            items = JsonSerializer.Deserialize<List<PlanConceptDto>>(cleaned, JsonOptions);
+        }
+        else
+        {
+            var envelope = JsonSerializer.Deserialize<PlanConceptsEnvelope>(cleaned, JsonOptions);
+            items = envelope?.Concepts;
+        }
+
+        if (items is null || items.Count == 0)
+        {
+            throw new InvalidOperationException("AI provider returned no study concepts.");
+        }
+
+        if (items.Count > Domain.Learning.PrerequisiteGraphValidator.MaxConceptsPerPlan)
+        {
+            throw new InvalidOperationException(
+                $"AI provider returned more than {Domain.Learning.PrerequisiteGraphValidator.MaxConceptsPerPlan} study concepts.");
+        }
+
+        var concepts = new List<GeneratedConceptDraft>(items.Count);
+        foreach (var item in items)
+        {
+            if (string.IsNullOrWhiteSpace(item.Title) || string.IsNullOrWhiteSpace(item.Description))
+            {
+                throw new InvalidOperationException("AI provider returned a concept with empty title or description.");
+            }
+
+            var estimatedMinutes = item.EstimatedMinutes.HasValue
+                ? Math.Clamp(item.EstimatedMinutes.Value, StudyConcept.MinEstimatedMinutes, StudyConcept.MaxEstimatedMinutes)
+                : StudyConcept.DefaultEstimatedMinutes;
+
+            concepts.Add(new GeneratedConceptDraft(
+                Title: item.Title.Trim(),
+                Description: item.Description.Trim(),
+                EstimatedMinutes: estimatedMinutes,
+                PrerequisiteIndices: item.PrerequisiteIndices ?? []));
+        }
+
+        return concepts;
     }
 
     private static IReadOnlyList<GeneratedTopic> ParseTopics(string rawContent, int maxTopics)
@@ -384,6 +458,13 @@ public sealed class OpenAiCompatibleStudyProvider(
         [property: JsonPropertyName("completion_tokens")] int? CompletionTokens);
     private sealed record ChoiceDto(MessageDto? Message);
     private sealed record MessageDto(string? Content);
+
+    private sealed record PlanConceptsEnvelope(List<PlanConceptDto>? Concepts);
+    private sealed record PlanConceptDto(
+        string? Title,
+        string? Description,
+        int? EstimatedMinutes,
+        List<int>? PrerequisiteIndices);
 
     private sealed record TopicsEnvelope(List<TopicDto>? Topics);
     private sealed record TopicDto(string? Title, string? Summary);

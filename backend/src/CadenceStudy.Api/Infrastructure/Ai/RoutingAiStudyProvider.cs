@@ -8,6 +8,15 @@ public sealed class RoutingAiStudyProvider(
     OpenAiCompatibleStudyProvider openAiProvider,
     MockAiStudyProvider mockProvider) : IAiStudyProvider
 {
+    public Task<AiGenerationResult<IReadOnlyList<GeneratedConceptDraft>>> GeneratePlanAsync(
+        string subject,
+        string goal,
+        int dailyMinutes,
+        CancellationToken ct = default)
+    {
+        return ResolveProvider().GeneratePlanAsync(subject, goal, dailyMinutes, ct);
+    }
+
     public Task<IReadOnlyList<GeneratedTopic>> GenerateTopicsAsync(
         string subjectPrompt,
         DateOnly targetDeadline,

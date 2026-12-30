@@ -331,6 +331,9 @@ public sealed class LessonsAndQuizzesTests : IDisposable
         private readonly MockAiStudyProvider _inner = new();
         public int LessonCalls { get; private set; }
 
+        public Task<AiGenerationResult<IReadOnlyList<GeneratedConceptDraft>>> GeneratePlanAsync(string subject, string goal, int dailyMinutes, CancellationToken ct = default) =>
+            _inner.GeneratePlanAsync(subject, goal, dailyMinutes, ct);
+
         public Task<IReadOnlyList<GeneratedTopic>> GenerateTopicsAsync(string subjectPrompt, DateOnly targetDeadline, int maxTopics, CancellationToken ct = default) =>
             _inner.GenerateTopicsAsync(subjectPrompt, targetDeadline, maxTopics, ct);
 
@@ -357,6 +360,9 @@ public sealed class LessonsAndQuizzesTests : IDisposable
     private sealed class ParaphrasingAiProvider : IAiStudyProvider
     {
         private readonly MockAiStudyProvider _inner = new();
+
+        public Task<AiGenerationResult<IReadOnlyList<GeneratedConceptDraft>>> GeneratePlanAsync(string subject, string goal, int dailyMinutes, CancellationToken ct = default) =>
+            _inner.GeneratePlanAsync(subject, goal, dailyMinutes, ct);
 
         public Task<IReadOnlyList<GeneratedTopic>> GenerateTopicsAsync(string subjectPrompt, DateOnly targetDeadline, int maxTopics, CancellationToken ct = default) =>
             _inner.GenerateTopicsAsync(subjectPrompt, targetDeadline, maxTopics, ct);

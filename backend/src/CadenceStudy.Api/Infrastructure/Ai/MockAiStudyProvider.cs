@@ -17,6 +17,52 @@ public sealed class MockAiStudyProvider : IAiStudyProvider
         ("Real-World Case Studies", "Analyze concrete examples to reinforce transfer from theory to practical problem-solving.")
     ];
 
+    public Task<AiGenerationResult<IReadOnlyList<GeneratedConceptDraft>>> GeneratePlanAsync(
+        string subject,
+        string goal,
+        int dailyMinutes,
+        CancellationToken ct = default)
+    {
+        var subj = string.IsNullOrWhiteSpace(subject) ? "General Study" : subject.Trim();
+        var studyGoal = string.IsNullOrWhiteSpace(goal) ? "Build lasting mastery" : goal.Trim();
+        var clampedMinutes = Math.Clamp(dailyMinutes, StudyPlan.MinDailyMinutes, StudyPlan.MaxDailyMinutes);
+        var defaultConceptMinutes = Math.Clamp(clampedMinutes / 2, StudyConcept.MinEstimatedMinutes, 30);
+
+        var drafts = new List<GeneratedConceptDraft>
+        {
+            new(
+                Title: Truncate($"{subj}: Core Foundations", StudyConcept.MaxTitleLength),
+                Description: Truncate($"Understand the fundamental terminology and mental models of {subj}.", StudyConcept.MaxDescriptionLength),
+                EstimatedMinutes: defaultConceptMinutes,
+                PrerequisiteIndices: []),
+            new(
+                Title: Truncate($"{subj}: Key Principles", StudyConcept.MaxTitleLength),
+                Description: Truncate($"Explore the core rules and relationships governing {subj}.", StudyConcept.MaxDescriptionLength),
+                EstimatedMinutes: defaultConceptMinutes,
+                PrerequisiteIndices: [0]),
+            new(
+                Title: Truncate($"{subj}: Practical Workflows", StudyConcept.MaxTitleLength),
+                Description: Truncate($"Apply {subj} step by step to achieve: {studyGoal}.", StudyConcept.MaxDescriptionLength),
+                EstimatedMinutes: Math.Clamp(defaultConceptMinutes + 5, StudyConcept.MinEstimatedMinutes, StudyConcept.MaxEstimatedMinutes),
+                PrerequisiteIndices: [1]),
+            new(
+                Title: Truncate($"{subj}: Edge Cases & Pitfalls", StudyConcept.MaxTitleLength),
+                Description: Truncate($"Identify common mistakes, trade-offs, and constraints when using {subj}.", StudyConcept.MaxDescriptionLength),
+                EstimatedMinutes: defaultConceptMinutes,
+                PrerequisiteIndices: [1]),
+            new(
+                Title: Truncate($"{subj}: Synthesis & Mastery", StudyConcept.MaxTitleLength),
+                Description: Truncate($"Connect concepts together to demonstrate mastery toward: {studyGoal}.", StudyConcept.MaxDescriptionLength),
+                EstimatedMinutes: Math.Clamp(defaultConceptMinutes + 5, StudyConcept.MinEstimatedMinutes, StudyConcept.MaxEstimatedMinutes),
+                PrerequisiteIndices: [2, 3])
+        };
+
+        var inputTokens = EstimateTokens(subj.Length + studyGoal.Length + 120);
+        var outputTokens = EstimateTokens(drafts.Sum(d => d.Title.Length + d.Description.Length + 24));
+        return Task.FromResult(new AiGenerationResult<IReadOnlyList<GeneratedConceptDraft>>(
+            drafts, inputTokens, outputTokens, "mock-study-v1"));
+    }
+
     public Task<IReadOnlyList<GeneratedTopic>> GenerateTopicsAsync(
         string subjectPrompt,
         DateOnly targetDeadline,

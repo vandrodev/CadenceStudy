@@ -1,7 +1,6 @@
-using CadenceStudy.Api.Domain.Entities;
+using CadenceStudy.Api.Features.StudyPlans.GetStudyPlan;
 using CadenceStudy.Api.Infrastructure.Auth;
-using CadenceStudy.Api.Infrastructure.Persistence;
-using Microsoft.EntityFrameworkCore;
+using CadenceStudy.Api.Infrastructure.Limits;
 
 namespace CadenceStudy.Api.Features.StudyPlans.CreateStudyPlan;
 
@@ -11,40 +10,48 @@ public static class CreateStudyPlanEndpoint
     {
         endpoints.MapPost("/api/study-plans", async (
                 CreateStudyPlanRequest request,
+                HttpResponse response,
                 CurrentUserAccessor currentUserAccessor,
-                AppDbContext dbContext,
                 CreateStudyPlanHandler handler,
                 CancellationToken ct) =>
             {
                 var user = currentUserAccessor.GetRequiredUser();
+                var result = await handler.HandleAsync(request, user, ct);
 
-                var activePlanCount = await dbContext.StudyPlans
-                    .CountAsync(p => p.UserId == user.Id, ct);
-
-                if (activePlanCount >= StudyPlan.MaxActivePlansPerUser)
+                return result.Status switch
                 {
-                    return Results.ValidationProblem(new Dictionary<string, string[]>
-                    {
-                        ["StudyPlans"] = [$"You can have at most {StudyPlan.MaxActivePlansPerUser} active study plans."]
-                    });
-                }
-
-                var result = await handler.HandleAsync(request, user.Id, ct);
-                if (!result.IsValid)
-                {
-                    return Results.ValidationProblem(result.ValidationErrors!);
-                }
-
-                return Results.Created($"/api/study-plans/{result.Response!.Id}", result.Response);
+                    CreateStudyPlanStatus.Created =>
+                        Results.Created($"/api/study-plans/{result.Response!.Id}", result.Response),
+                    CreateStudyPlanStatus.ValidationFailed or CreateStudyPlanStatus.PlanLimitExceeded =>
+                        Results.ValidationProblem(result.ValidationErrors!),
+                    CreateStudyPlanStatus.AiPaused =>
+                        LimitProblemResults.AiPaused(result.Reservation?.Reason),
+                    CreateStudyPlanStatus.LimitExceeded =>
+                        LimitProblemResults.TooManyRequests(response, result.Reservation!),
+                    CreateStudyPlanStatus.InvalidAiOutput =>
+                        Results.Problem(
+                            statusCode: StatusCodes.Status502BadGateway,
+                            title: "Invalid AI plan response",
+                            detail: result.Error),
+                    CreateStudyPlanStatus.AiFailed =>
+                        Results.Problem(
+                            statusCode: StatusCodes.Status502BadGateway,
+                            title: "AI plan generation failed",
+                            detail: result.Error),
+                    _ => Results.StatusCode(StatusCodes.Status500InternalServerError)
+                };
             })
             .RequireAuthorization()
             .WithName("CreateStudyPlan")
             .WithTags("StudyPlans")
             .WithSummary("Create a new study plan")
-            .WithDescription("Creates an owner-scoped study plan (max 20 active plans per user) with prerequisite-ordered concepts initialized with BKT mastery and null NextReviewDate.")
-            .Produces<CreateStudyPlanResponse>(StatusCodes.Status201Created)
+            .WithDescription("Creates an owner-scoped study plan (max 20 active plans per user) from subject, goal, dailyMinutes, and optional title with AI-generated prerequisite-ordered concepts.")
+            .Produces<StudyPlanDetailResponse>(StatusCodes.Status201Created)
             .ProducesValidationProblem(StatusCodes.Status400BadRequest)
-            .Produces(StatusCodes.Status401Unauthorized);
+            .Produces(StatusCodes.Status401Unauthorized)
+            .Produces(StatusCodes.Status429TooManyRequests)
+            .Produces(StatusCodes.Status502BadGateway)
+            .Produces(StatusCodes.Status503ServiceUnavailable);
 
         return endpoints;
     }
