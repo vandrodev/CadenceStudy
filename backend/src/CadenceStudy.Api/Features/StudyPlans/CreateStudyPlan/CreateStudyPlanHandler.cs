@@ -188,11 +188,7 @@ public sealed class CreateStudyPlanHandler(
             Goal = goal,
             DailyMinutes = request.DailyMinutes,
             CreatedAt = now,
-            UpdatedAt = now,
-            // Legacy NOT NULL columns retained until Stage 2 drops them via migration.
-            SubjectPrompt = string.Empty,
-            TargetDeadline = DateOnly.FromDateTime(now.UtcDateTime),
-            DailyReviewCap = StudyPlan.DefaultDailyReviewCap
+            UpdatedAt = now
         };
 
         try

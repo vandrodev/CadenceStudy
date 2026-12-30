@@ -17,24 +17,6 @@ public sealed class RoutingAiStudyProvider(
         return ResolveProvider().GeneratePlanAsync(subject, goal, dailyMinutes, ct);
     }
 
-    public Task<IReadOnlyList<GeneratedTopic>> GenerateTopicsAsync(
-        string subjectPrompt,
-        DateOnly targetDeadline,
-        int maxTopics,
-        CancellationToken ct = default)
-    {
-        return ResolveProvider().GenerateTopicsAsync(subjectPrompt, targetDeadline, maxTopics, ct);
-    }
-
-    public Task<IReadOnlyList<QuizQuestion>> GenerateQuizAsync(
-        string topicTitle,
-        string topicSummary,
-        int questionCount,
-        CancellationToken ct = default)
-    {
-        return ResolveProvider().GenerateQuizAsync(topicTitle, topicSummary, questionCount, ct);
-    }
-
     public Task<AiGenerationResult<GeneratedLessonDraft>> GenerateLessonAsync(
         string subject,
         string goal,

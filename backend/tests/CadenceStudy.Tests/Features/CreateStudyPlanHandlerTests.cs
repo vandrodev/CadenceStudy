@@ -104,7 +104,6 @@ public sealed class CreateStudyPlanHandlerTests : IDisposable
 
         await using var verify = new AppDbContext(_dbOptions);
         Assert.Single(await verify.StudyPlans.ToListAsync());
-        Assert.Empty(await verify.StudyTopics.ToListAsync());
         Assert.Equal(5, await verify.StudyConcepts.CountAsync());
         Assert.Equal(5, await verify.Set<ConceptPrerequisite>().CountAsync());
 
@@ -243,10 +242,7 @@ public sealed class CreateStudyPlanHandlerTests : IDisposable
                     Goal = "Goal",
                     DailyMinutes = 30,
                     CreatedAt = now,
-                    UpdatedAt = now,
-                    SubjectPrompt = string.Empty,
-                    TargetDeadline = DateOnly.FromDateTime(now.UtcDateTime),
-                    DailyReviewCap = StudyPlan.DefaultDailyReviewCap
+                    UpdatedAt = now
                 });
             }
             await seed.SaveChangesAsync();
@@ -302,10 +298,6 @@ public sealed class CreateStudyPlanHandlerTests : IDisposable
             string subject, string goal, int dailyMinutes, CancellationToken ct = default) =>
             Task.FromResult(new AiGenerationResult<IReadOnlyList<GeneratedConceptDraft>>(concepts, 100, 200, "stub-model"));
 
-        public Task<IReadOnlyList<GeneratedTopic>> GenerateTopicsAsync(string s, DateOnly d, int m, CancellationToken ct = default) =>
-            _inner.GenerateTopicsAsync(s, d, m, ct);
-        public Task<IReadOnlyList<QuizQuestion>> GenerateQuizAsync(string t, string s, int c, CancellationToken ct = default) =>
-            _inner.GenerateQuizAsync(t, s, c, ct);
         public Task<AiGenerationResult<GeneratedLessonDraft>> GenerateLessonAsync(string s, string g, string t, string d, CancellationToken ct = default) =>
             _inner.GenerateLessonAsync(s, g, t, d, ct);
         public Task<AiGenerationResult<IReadOnlyList<GeneratedQuizQuestionDraft>>> GenerateGroundedQuizAsync(string t, ConceptLesson l, int c, IReadOnlyCollection<string> e, CancellationToken ct = default) =>
@@ -320,10 +312,6 @@ public sealed class CreateStudyPlanHandlerTests : IDisposable
             string subject, string goal, int dailyMinutes, CancellationToken ct = default) =>
             throw new HttpRequestException("Simulated upstream AI outage");
 
-        public Task<IReadOnlyList<GeneratedTopic>> GenerateTopicsAsync(string s, DateOnly d, int m, CancellationToken ct = default) =>
-            _inner.GenerateTopicsAsync(s, d, m, ct);
-        public Task<IReadOnlyList<QuizQuestion>> GenerateQuizAsync(string t, string s, int c, CancellationToken ct = default) =>
-            _inner.GenerateQuizAsync(t, s, c, ct);
         public Task<AiGenerationResult<GeneratedLessonDraft>> GenerateLessonAsync(string s, string g, string t, string d, CancellationToken ct = default) =>
             _inner.GenerateLessonAsync(s, g, t, d, ct);
         public Task<AiGenerationResult<IReadOnlyList<GeneratedQuizQuestionDraft>>> GenerateGroundedQuizAsync(string t, ConceptLesson l, int c, IReadOnlyCollection<string> e, CancellationToken ct = default) =>

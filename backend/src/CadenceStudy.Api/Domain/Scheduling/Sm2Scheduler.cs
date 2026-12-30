@@ -29,7 +29,7 @@ public static class Sm2Scheduler
 
         var qualityDelta = 5 - qualityScore;
         var rawEaseFactor = currentEaseFactor + (0.1 - qualityDelta * (0.08 + qualityDelta * 0.02));
-        var flooredEaseFactor = Math.Max(StudyTopic.MinEaseFactor, rawEaseFactor);
+        var flooredEaseFactor = Math.Max(StudyConcept.MinEaseFactor, rawEaseFactor);
         var newEaseFactor = Math.Round(flooredEaseFactor, 2, MidpointRounding.AwayFromZero);
 
         int newRepetitions;

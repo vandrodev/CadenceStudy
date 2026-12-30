@@ -44,46 +44,6 @@ public sealed class OpenAiCompatibleStudyProvider(
             completion.Model);
     }
 
-    public async Task<IReadOnlyList<GeneratedTopic>> GenerateTopicsAsync(
-        string subjectPrompt,
-        DateOnly targetDeadline,
-        int maxTopics,
-        CancellationToken ct = default)
-    {
-        var count = Math.Clamp(maxTopics, 1, 20);
-        var systemPrompt =
-            "You are an expert study curriculum designer. Respond ONLY with a valid JSON object matching this exact schema: " +
-            "{\"topics\":[{\"title\":\"string\",\"summary\":\"string\"}]}. Do not include markdown fences or any extra text.";
-
-        var userPrompt =
-            $"Create up to {count} ordered study topics to master the following subject by {targetDeadline:yyyy-MM-dd}: {subjectPrompt}. " +
-            "Each title must be concise (max 150 characters) and each summary clear and actionable (max 1000 characters).";
-
-        var rawContent = await SendChatCompletionAsync(systemPrompt, userPrompt, ct);
-        return ParseTopics(rawContent, count);
-    }
-
-    public async Task<IReadOnlyList<QuizQuestion>> GenerateQuizAsync(
-        string topicTitle,
-        string topicSummary,
-        int questionCount,
-        CancellationToken ct = default)
-    {
-        var count = Math.Clamp(questionCount, 1, 10);
-        var systemPrompt =
-            "You are an expert quiz author. Respond ONLY with a valid JSON object matching this exact schema: " +
-            "{\"questions\":[{\"question\":\"string\",\"options\":[\"string\",\"string\",\"string\",\"string\"],\"correctOptionIndex\":0,\"explanation\":\"string\"}]}. " +
-            "Every question must have exactly 4 options and correctOptionIndex between 0 and 3. Do not include markdown fences or any extra text.";
-
-        var userPrompt =
-            $"Generate {count} multiple-choice quiz question(s) to test active recall of the following topic.\n" +
-            $"Title: {topicTitle}\n" +
-            $"Summary: {topicSummary}";
-
-        var rawContent = await SendChatCompletionAsync(systemPrompt, userPrompt, ct);
-        return ParseQuizQuestions(rawContent, count);
-    }
-
     public async Task<AiGenerationResult<GeneratedLessonDraft>> GenerateLessonAsync(
         string subject,
         string goal,
@@ -164,15 +124,6 @@ public sealed class OpenAiCompatibleStudyProvider(
         }
 
         return withoutOpeningFence.Trim();
-    }
-
-    private async Task<string> SendChatCompletionAsync(
-        string systemPrompt,
-        string userPrompt,
-        CancellationToken ct)
-    {
-        var result = await SendChatCompletionWithUsageAsync(systemPrompt, userPrompt, ct);
-        return result.Content;
     }
 
     private async Task<ChatCompletionResult> SendChatCompletionWithUsageAsync(
@@ -271,88 +222,6 @@ public sealed class OpenAiCompatibleStudyProvider(
         }
 
         return concepts;
-    }
-
-    private static IReadOnlyList<GeneratedTopic> ParseTopics(string rawContent, int maxTopics)
-    {
-        var cleaned = StripMarkdownCodeFences(rawContent);
-
-        List<TopicDto>? items = null;
-        if (cleaned.StartsWith('['))
-        {
-            items = JsonSerializer.Deserialize<List<TopicDto>>(cleaned, JsonOptions);
-        }
-        else
-        {
-            var envelope = JsonSerializer.Deserialize<TopicsEnvelope>(cleaned, JsonOptions);
-            items = envelope?.Topics;
-        }
-
-        if (items is null || items.Count == 0)
-        {
-            throw new InvalidOperationException("AI provider returned no study topics.");
-        }
-
-        var topics = items
-            .Where(t => !string.IsNullOrWhiteSpace(t.Title) && !string.IsNullOrWhiteSpace(t.Summary))
-            .Take(maxTopics)
-            .Select(t => new GeneratedTopic(t.Title!.Trim(), t.Summary!.Trim()))
-            .ToList();
-
-        if (topics.Count == 0)
-        {
-            throw new InvalidOperationException("AI provider returned only empty study topics.");
-        }
-
-        return topics;
-    }
-
-    private static IReadOnlyList<QuizQuestion> ParseQuizQuestions(string rawContent, int questionCount)
-    {
-        var cleaned = StripMarkdownCodeFences(rawContent);
-
-        List<QuizQuestionDto>? items = null;
-        if (cleaned.StartsWith('['))
-        {
-            items = JsonSerializer.Deserialize<List<QuizQuestionDto>>(cleaned, JsonOptions);
-        }
-        else
-        {
-            var envelope = JsonSerializer.Deserialize<QuizEnvelope>(cleaned, JsonOptions);
-            items = envelope?.Questions;
-        }
-
-        if (items is null || items.Count == 0)
-        {
-            throw new InvalidOperationException("AI provider returned no quiz questions.");
-        }
-
-        var questions = new List<QuizQuestion>();
-        foreach (var item in items.Take(questionCount))
-        {
-            if (string.IsNullOrWhiteSpace(item.Question))
-            {
-                throw new InvalidOperationException("AI provider returned a quiz question without question text.");
-            }
-
-            if (item.Options is null || item.Options.Count != 4 || item.Options.Any(string.IsNullOrWhiteSpace))
-            {
-                throw new InvalidOperationException("AI provider returned a quiz question without exactly 4 valid options.");
-            }
-
-            if (item.CorrectOptionIndex is < 0 or > 3)
-            {
-                throw new InvalidOperationException("AI provider returned a quiz question with an invalid correctOptionIndex.");
-            }
-
-            questions.Add(new QuizQuestion(
-                item.Question.Trim(),
-                item.Options.Select(o => o.Trim()).ToList(),
-                item.CorrectOptionIndex,
-                item.Explanation?.Trim() ?? string.Empty));
-        }
-
-        return questions;
     }
 
     private static GeneratedLessonDraft ParseLesson(string rawContent)
@@ -465,16 +334,6 @@ public sealed class OpenAiCompatibleStudyProvider(
         string? Description,
         int? EstimatedMinutes,
         List<int>? PrerequisiteIndices);
-
-    private sealed record TopicsEnvelope(List<TopicDto>? Topics);
-    private sealed record TopicDto(string? Title, string? Summary);
-
-    private sealed record QuizEnvelope(List<QuizQuestionDto>? Questions);
-    private sealed record QuizQuestionDto(
-        string? Question,
-        List<string>? Options,
-        int CorrectOptionIndex,
-        string? Explanation);
 
     private sealed record LessonDto(
         string? Explanation,

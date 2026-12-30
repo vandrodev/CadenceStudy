@@ -142,10 +142,7 @@ public static class DevelopmentDataSeeder
                     Goal = "Understand consensus, consistency trade-offs, and reliable message delivery.",
                     DailyMinutes = 30,
                     CreatedAt = now.AddDays(-7),
-                    UpdatedAt = now.AddDays(-1),
-                    SubjectPrompt = "Distributed Systems",
-                    TargetDeadline = today.AddDays(30),
-                    DailyReviewCap = 10
+                    UpdatedAt = now.AddDays(-1)
                 },
                 new StudyPlan
                 {
@@ -156,10 +153,7 @@ public static class DevelopmentDataSeeder
                     Goal = "Master reusable generic functions, constraints, and conditional types.",
                     DailyMinutes = 20,
                     CreatedAt = now.AddDays(-3),
-                    UpdatedAt = now.AddDays(-1),
-                    SubjectPrompt = "TypeScript Generics",
-                    TargetDeadline = today.AddDays(21),
-                    DailyReviewCap = 10
+                    UpdatedAt = now.AddDays(-1)
                 });
 
             var capId = Guid.NewGuid();

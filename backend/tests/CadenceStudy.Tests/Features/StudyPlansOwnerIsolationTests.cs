@@ -212,8 +212,6 @@ public sealed class StudyPlansOwnerIsolationTests : IDisposable
             Subject = "SQL",
             Goal = "Master joins",
             DailyMinutes = 30,
-            SubjectPrompt = "SQL",
-            TargetDeadline = DateOnly.FromDateTime(now.UtcDateTime).AddDays(30),
             CreatedAt = now,
             UpdatedAt = now
         });

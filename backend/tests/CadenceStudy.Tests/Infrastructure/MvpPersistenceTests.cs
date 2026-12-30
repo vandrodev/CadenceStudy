@@ -353,9 +353,11 @@ public sealed class MvpPersistenceTests : IDisposable
     {
         Id = id,
         Title = "Test Plan",
-        SubjectPrompt = "Learn EF Core Migrations",
-        TargetDeadline = DateOnly.FromDateTime(now.UtcDateTime).AddDays(30),
-        CreatedAt = now
+        Subject = "EF Core Migrations",
+        Goal = "Verify MVP schema constraints",
+        DailyMinutes = 30,
+        CreatedAt = now,
+        UpdatedAt = now
     };
 
     private static StudyConcept CreateConcept(Guid id, Guid planId, int orderIndex) => new()
