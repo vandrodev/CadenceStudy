@@ -33,7 +33,6 @@ public sealed class GenerateConceptLessonHandler(
     TimeProvider timeProvider)
 {
     private const int EstimatedInputTokens = 350;
-    private const int EstimatedOutputTokens = 1200;
 
     public async Task<GenerateLessonResult> HandleAsync(
         User user,
@@ -75,7 +74,7 @@ public sealed class GenerateConceptLessonHandler(
             user,
             AiOperationType.GenerateLesson,
             EstimatedInputTokens,
-            EstimatedOutputTokens,
+            aiQuotaService.GetEstimatedOutputTokens(AiOperationType.GenerateLesson),
             ct);
 
         if (reservation.Status == AiReservationStatus.Paused)

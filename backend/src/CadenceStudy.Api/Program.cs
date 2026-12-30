@@ -52,6 +52,7 @@ builder.WebHost.ConfigureKestrel(options =>
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<AiProviderExceptionHandler>();
 builder.Services.AddOpenApi();
 
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
@@ -161,7 +162,11 @@ if (!string.IsNullOrWhiteSpace(authOptions.Google.ClientId) &&
                     return;
                 }
 
-                if (isDevLoginEnabled && result.User.Role == UserRole.Admin)
+                if (DevelopmentDataSeeder.ShouldSeedOnGoogleAdminLogin(
+                        isDevelopment,
+                        authOptions.DevLoginEnabled,
+                        context.HttpContext.Connection.RemoteIpAddress,
+                        result.User.Role))
                 {
                     var dbContext = context.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
                     await DevelopmentDataSeeder.EnsureSampleDataAsync(

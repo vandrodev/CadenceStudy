@@ -120,7 +120,14 @@ public sealed class AdminGovernanceHandlersTests : IDisposable
         });
         await context.SaveChangesAsync();
 
-        var summaryHandler = new GetUsageSummaryHandler(context, _timeProvider);
+        var summaryHandler = new GetUsageSummaryHandler(
+            context,
+            _timeProvider,
+            Microsoft.Extensions.Options.Options.Create(new CadenceStudy.Api.Infrastructure.Ai.AiProviderOptions
+            {
+                InputCostPerMillionTokensUsd = 0.50m,
+                OutputCostPerMillionTokensUsd = 1.50m
+            }));
         var summary = await summaryHandler.HandleAsync(CancellationToken.None);
 
         Assert.True(summary.IsAiGenerationPaused);
@@ -130,6 +137,9 @@ public sealed class AdminGovernanceHandlersTests : IDisposable
         Assert.Equal(2000, summary.OutputTokensToday);
         Assert.Equal(2.50m, summary.EstimatedSpendTodayUsd);
         Assert.Equal(7.50m, summary.RemainingDailySpendCapUsd);
+        Assert.True(summary.IsTokenPricingConfigured);
+        Assert.True(summary.IsSpendCapEffective);
+        Assert.Equal("active", summary.SpendCapStatus);
         Assert.Equal(2, await context.AdminAuditLogs.CountAsync());
     }
 

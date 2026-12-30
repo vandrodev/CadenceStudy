@@ -2,6 +2,7 @@ using CadenceStudy.Api.Domain.Entities;
 using CadenceStudy.Api.Domain.Learning;
 using CadenceStudy.Api.Domain.Providers;
 using CadenceStudy.Api.Features.StudyPlans.GetStudyPlan;
+using CadenceStudy.Api.Infrastructure.Ai;
 using CadenceStudy.Api.Infrastructure.Limits;
 using CadenceStudy.Api.Infrastructure.Persistence;
 using CadenceStudy.Api.Infrastructure.Security;
@@ -16,7 +17,6 @@ public sealed class CreateStudyPlanHandler(
     TimeProvider timeProvider)
 {
     public const int EstimatedInputTokens = 300;
-    public const int EstimatedOutputTokens = 1000;
 
     public async Task<CreateStudyPlanResult> HandleAsync(
         CreateStudyPlanRequest request,
@@ -60,7 +60,7 @@ public sealed class CreateStudyPlanHandler(
             user,
             AiOperationType.GeneratePlan,
             EstimatedInputTokens,
-            EstimatedOutputTokens,
+            aiQuotaService.GetEstimatedOutputTokens(AiOperationType.GeneratePlan),
             ct);
 
         if (reservation.Status == AiReservationStatus.Paused)
@@ -78,6 +78,16 @@ public sealed class CreateStudyPlanHandler(
         try
         {
             aiResult = await aiStudyProvider.GeneratePlanAsync(subject, goal, request.DailyMinutes, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            await aiQuotaService.ReconcileFailureAsync(reservationId, CancellationToken.None);
+            throw;
+        }
+        catch (AiProviderNotConfiguredException)
+        {
+            await aiQuotaService.ReconcileFailureAsync(reservationId, CancellationToken.None);
+            throw;
         }
         catch (Exception)
         {

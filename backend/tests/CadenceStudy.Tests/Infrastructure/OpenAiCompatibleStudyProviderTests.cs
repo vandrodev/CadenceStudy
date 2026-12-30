@@ -58,6 +58,7 @@ public sealed class OpenAiCompatibleStudyProviderTests
         using var payload = JsonDocument.Parse(handler.LastRequestBody!);
         Assert.Equal("meta/llama-3.1-8b-instruct", payload.RootElement.GetProperty("model").GetString());
         Assert.Equal("json_object", payload.RootElement.GetProperty("response_format").GetProperty("type").GetString());
+        Assert.Equal(1500, payload.RootElement.GetProperty("max_tokens").GetInt32());
         Assert.Equal(2, payload.RootElement.GetProperty("messages").GetArrayLength());
     }
 
@@ -110,6 +111,9 @@ public sealed class OpenAiCompatibleStudyProviderTests
         Assert.Equal(
             "https://integrate.api.nvidia.com/v1/chat/completions",
             handler.LastRequest?.RequestUri?.ToString());
+
+        using var payload = JsonDocument.Parse(handler.LastRequestBody!);
+        Assert.Equal(1500, payload.RootElement.GetProperty("max_tokens").GetInt32());
     }
 
     private static OpenAiCompatibleStudyProvider CreateProvider(
@@ -118,8 +122,6 @@ public sealed class OpenAiCompatibleStudyProviderTests
         string? baseUrl,
         string? model)
     {
-        var httpContext = new DefaultHttpContext();
-        var accessor = new HttpContextAccessor { HttpContext = httpContext };
         var aiOptions = new AiProviderOptions { ApiKey = apiKey };
         if (!string.IsNullOrWhiteSpace(baseUrl))
         {
@@ -131,10 +133,10 @@ public sealed class OpenAiCompatibleStudyProviderTests
         }
 
         var options = Options.Create(aiOptions);
-        var requestContext = new AiRequestContext(accessor, options);
+        var requestContext = new AiRequestContext(options);
         var clientFactory = new FakeHttpClientFactory(new HttpClient(handler));
 
-        return new OpenAiCompatibleStudyProvider(clientFactory, requestContext);
+        return new OpenAiCompatibleStudyProvider(clientFactory, requestContext, options);
     }
 
     private static HttpResponseMessage CreateChatCompletionResponse(string content)

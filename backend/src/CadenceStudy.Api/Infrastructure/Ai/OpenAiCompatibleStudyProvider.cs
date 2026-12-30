@@ -4,12 +4,14 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using CadenceStudy.Api.Domain.Entities;
 using CadenceStudy.Api.Domain.Providers;
+using Microsoft.Extensions.Options;
 
 namespace CadenceStudy.Api.Infrastructure.Ai;
 
 public sealed class OpenAiCompatibleStudyProvider(
     IHttpClientFactory httpClientFactory,
-    AiRequestContext requestContext) : IAiStudyProvider
+    AiRequestContext requestContext,
+    IOptions<AiProviderOptions> options) : IAiStudyProvider
 {
     public const string HttpClientName = "OpenAiCompatible";
 
@@ -35,7 +37,11 @@ public sealed class OpenAiCompatibleStudyProvider(
             $"Subject: {subject}\nGoal: {goal}\nDaily study minutes: {dailyMinutes}\n" +
             "Create a prerequisite-ordered study plan with concise titles (max 150 chars) and actionable descriptions (max 500 chars).";
 
-        var completion = await SendChatCompletionWithUsageAsync(systemPrompt, userPrompt, ct);
+        var completion = await SendChatCompletionWithUsageAsync(
+            systemPrompt,
+            userPrompt,
+            Math.Max(1, options.Value.MaxOutputTokensPlan),
+            ct);
         var concepts = ParsePlanConcepts(completion.Content);
         return new AiGenerationResult<IReadOnlyList<GeneratedConceptDraft>>(
             concepts,
@@ -61,7 +67,11 @@ public sealed class OpenAiCompatibleStudyProvider(
             $"Subject: {subject}\nGoal: {goal}\nConcept: {conceptTitle}\nDescription: {conceptDescription}\n" +
             "Generate a structured plain-text lesson covering Explanation, Example, CommonMistakes, and Summary.";
 
-        var completion = await SendChatCompletionWithUsageAsync(systemPrompt, userPrompt, ct);
+        var completion = await SendChatCompletionWithUsageAsync(
+            systemPrompt,
+            userPrompt,
+            Math.Max(1, options.Value.MaxOutputTokensLesson),
+            ct);
         var draft = ParseLesson(completion.Content);
         return new AiGenerationResult<GeneratedLessonDraft>(
             draft,
@@ -93,7 +103,11 @@ public sealed class OpenAiCompatibleStudyProvider(
             $"Summary:\n{lesson.Summary}\n\n" +
             $"Avoid repeating questions whose normalized text matches these hashes count={excludedQuestionHashes.Count}.";
 
-        var completion = await SendChatCompletionWithUsageAsync(systemPrompt, userPrompt, ct);
+        var completion = await SendChatCompletionWithUsageAsync(
+            systemPrompt,
+            userPrompt,
+            Math.Max(1, options.Value.MaxOutputTokensQuiz),
+            ct);
         var drafts = ParseGroundedQuizQuestions(completion.Content, count);
         return new AiGenerationResult<IReadOnlyList<GeneratedQuizQuestionDraft>>(
             drafts,
@@ -129,12 +143,13 @@ public sealed class OpenAiCompatibleStudyProvider(
     private async Task<ChatCompletionResult> SendChatCompletionWithUsageAsync(
         string systemPrompt,
         string userPrompt,
+        int maxTokens,
         CancellationToken ct)
     {
         var settings = requestContext.Resolve();
         if (!settings.HasApiKey)
         {
-            throw new InvalidOperationException("Cannot call OpenAI-compatible provider without an API key.");
+            throw new AiProviderNotConfiguredException("Cannot call OpenAI-compatible provider without an API key.");
         }
 
         var endpoint = $"{settings.BaseUrl.TrimEnd('/')}/chat/completions";
@@ -149,6 +164,7 @@ public sealed class OpenAiCompatibleStudyProvider(
                 new ChatMessage("user", userPrompt)
             ],
             Temperature: 0.3,
+            MaxTokens: Math.Max(1, maxTokens),
             ResponseFormat: new ResponseFormat("json_object")));
 
         var client = httpClientFactory.CreateClient(HttpClientName);
@@ -312,6 +328,7 @@ public sealed class OpenAiCompatibleStudyProvider(
         [property: JsonPropertyName("model")] string Model,
         [property: JsonPropertyName("messages")] IReadOnlyList<ChatMessage> Messages,
         [property: JsonPropertyName("temperature")] double Temperature,
+        [property: JsonPropertyName("max_tokens")] int MaxTokens,
         [property: JsonPropertyName("response_format")] ResponseFormat ResponseFormat);
 
     private sealed record ChatMessage(

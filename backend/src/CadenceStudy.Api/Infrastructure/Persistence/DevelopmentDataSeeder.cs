@@ -1,4 +1,6 @@
+using System.Net;
 using CadenceStudy.Api.Domain.Entities;
+using CadenceStudy.Api.Features.Auth.DevAuth;
 using Microsoft.EntityFrameworkCore;
 
 namespace CadenceStudy.Api.Infrastructure.Persistence;
@@ -20,6 +22,14 @@ public static class DevelopmentDataSeeder
     private const string SampleLearnerEmail = "maria.learner@example.com";
     private const string SampleLearnerDisplayName = "Maria Silva";
     private const string PendingInviteEmail = "new.learner@example.com";
+
+    public static bool ShouldSeedOnGoogleAdminLogin(
+        bool isDevelopment,
+        bool devLoginConfigured,
+        IPAddress? remoteIp,
+        UserRole role) =>
+        role == UserRole.Admin &&
+        DevAuthEndpoints.IsDevLoginEnabledForRequest(isDevelopment, devLoginConfigured, remoteIp);
 
     public static async Task<User> EnsureDevAdminAndSeedAsync(
         AppDbContext dbContext,
