@@ -4,16 +4,10 @@ namespace CadenceStudy.Api.Domain.Providers;
 
 public interface IAiStudyProvider
 {
-    Task<IReadOnlyList<GeneratedTopic>> GenerateTopicsAsync(
-        string subjectPrompt,
-        DateOnly targetDeadline,
-        int maxTopics,
-        CancellationToken ct = default);
-
-    Task<IReadOnlyList<QuizQuestion>> GenerateQuizAsync(
-        string topicTitle,
-        string topicSummary,
-        int questionCount,
+    Task<AiGenerationResult<IReadOnlyList<GeneratedConceptDraft>>> GeneratePlanAsync(
+        string subject,
+        string goal,
+        int dailyMinutes,
         CancellationToken ct = default);
 
     Task<AiGenerationResult<GeneratedLessonDraft>> GenerateLessonAsync(

@@ -460,40 +460,6 @@ namespace CadenceStudy.Api.Infrastructure.Persistence.Migrations
                     b.ToTable("QuizSessionQuestions", (string)null);
                 });
 
-            modelBuilder.Entity("CadenceStudy.Api.Domain.Entities.ReviewLog", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("TEXT");
-
-                    b.Property<double>("NewEaseFactor")
-                        .HasColumnType("REAL");
-
-                    b.Property<int>("NewIntervalDays")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<double>("PreviousEaseFactor")
-                        .HasColumnType("REAL");
-
-                    b.Property<int>("PreviousIntervalDays")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<int>("QualityScore")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<DateTimeOffset>("ReviewedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid>("StudyTopicId")
-                        .HasColumnType("TEXT");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("StudyTopicId");
-
-                    b.ToTable("ReviewLogs", (string)null);
-                });
-
             modelBuilder.Entity("CadenceStudy.Api.Domain.Entities.StudyConcept", b =>
                 {
                     b.Property<Guid>("Id")
@@ -578,11 +544,6 @@ namespace CadenceStudy.Api.Infrastructure.Persistence.Migrations
                         .HasColumnType("INTEGER")
                         .HasDefaultValue(30);
 
-                    b.Property<int>("DailyReviewCap")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
-                        .HasDefaultValue(10);
-
                     b.Property<string>("Goal")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -596,14 +557,6 @@ namespace CadenceStudy.Api.Infrastructure.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("TEXT")
                         .HasDefaultValue("");
-
-                    b.Property<string>("SubjectPrompt")
-                        .IsRequired()
-                        .HasMaxLength(500)
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateOnly>("TargetDeadline")
-                        .HasColumnType("TEXT");
 
                     b.Property<string>("Title")
                         .IsRequired()
@@ -621,58 +574,6 @@ namespace CadenceStudy.Api.Infrastructure.Persistence.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("StudyPlans", (string)null);
-                });
-
-            modelBuilder.Entity("CadenceStudy.Api.Domain.Entities.StudyTopic", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("TEXT");
-
-                    b.Property<double>("EaseFactor")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("REAL")
-                        .HasDefaultValue(2.5);
-
-                    b.Property<int>("IntervalDays")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
-                        .HasDefaultValue(0);
-
-                    b.Property<DateTimeOffset?>("LastReviewedAt")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateOnly>("NextReviewDate")
-                        .HasColumnType("TEXT");
-
-                    b.Property<int>("OrderIndex")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<int>("Repetitions")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
-                        .HasDefaultValue(0);
-
-                    b.Property<Guid>("StudyPlanId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Summary")
-                        .IsRequired()
-                        .HasMaxLength(1000)
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Title")
-                        .IsRequired()
-                        .HasMaxLength(150)
-                        .HasColumnType("TEXT");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("NextReviewDate");
-
-                    b.HasIndex("StudyPlanId");
-
-                    b.ToTable("StudyTopics", (string)null);
                 });
 
             modelBuilder.Entity("CadenceStudy.Api.Domain.Entities.SystemSettings", b =>
@@ -988,15 +889,6 @@ namespace CadenceStudy.Api.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("CadenceStudy.Api.Domain.Entities.ReviewLog", b =>
-                {
-                    b.HasOne("CadenceStudy.Api.Domain.Entities.StudyTopic", null)
-                        .WithMany()
-                        .HasForeignKey("StudyTopicId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
             modelBuilder.Entity("CadenceStudy.Api.Domain.Entities.StudyConcept", b =>
                 {
                     b.HasOne("CadenceStudy.Api.Domain.Entities.StudyPlan", null)
@@ -1012,15 +904,6 @@ namespace CadenceStudy.Api.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade);
-                });
-
-            modelBuilder.Entity("CadenceStudy.Api.Domain.Entities.StudyTopic", b =>
-                {
-                    b.HasOne("CadenceStudy.Api.Domain.Entities.StudyPlan", null)
-                        .WithMany("Topics")
-                        .HasForeignKey("StudyPlanId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
                 });
 
             modelBuilder.Entity("CadenceStudy.Api.Domain.Entities.SystemSettings", b =>
@@ -1039,11 +922,6 @@ namespace CadenceStudy.Api.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("CadenceStudy.Api.Domain.Entities.StudyConcept", b =>
                 {
                     b.Navigation("Prerequisites");
-                });
-
-            modelBuilder.Entity("CadenceStudy.Api.Domain.Entities.StudyPlan", b =>
-                {
-                    b.Navigation("Topics");
                 });
 #pragma warning restore 612, 618
         }

@@ -32,17 +32,6 @@ public class StudyPlanConfiguration : IEntityTypeConfiguration<StudyPlan>
             .IsRequired()
             .HasDefaultValue(StudyPlan.DefaultDailyMinutes);
 
-        builder.Property(p => p.SubjectPrompt)
-            .IsRequired()
-            .HasMaxLength(StudyPlan.MaxSubjectPromptLength);
-
-        builder.Property(p => p.TargetDeadline)
-            .IsRequired();
-
-        builder.Property(p => p.DailyReviewCap)
-            .IsRequired()
-            .HasDefaultValue(StudyPlan.DefaultDailyReviewCap);
-
         builder.Property(p => p.CreatedAt)
             .IsRequired();
 
@@ -55,10 +44,5 @@ public class StudyPlanConfiguration : IEntityTypeConfiguration<StudyPlan>
             .OnDelete(DeleteBehavior.Cascade);
 
         builder.HasIndex(p => p.UserId);
-
-        builder.HasMany(p => p.Topics)
-            .WithOne()
-            .HasForeignKey(t => t.StudyPlanId)
-            .OnDelete(DeleteBehavior.Cascade);
     }
 }

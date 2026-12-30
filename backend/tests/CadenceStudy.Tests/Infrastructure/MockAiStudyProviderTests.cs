@@ -8,36 +8,52 @@ public sealed class MockAiStudyProviderTests
     private readonly MockAiStudyProvider _provider = new();
 
     [Fact]
-    public async Task GenerateTopicsAsync_ReturnsDeterministicRequestedCountWithinLimits()
+    public async Task GeneratePlanAsync_ReturnsPrerequisiteOrderedConceptsWithinLimits()
     {
-        var deadline = new DateOnly(2027, 3, 1);
+        var result = await _provider.GeneratePlanAsync("Distributed Systems", "Understand consensus", 30);
 
-        var firstRun = await _provider.GenerateTopicsAsync("Distributed Systems", deadline, 5);
-        var secondRun = await _provider.GenerateTopicsAsync("Distributed Systems", deadline, 5);
-
-        Assert.Equal(5, firstRun.Count);
-        Assert.Equal(firstRun, secondRun);
-        Assert.All(firstRun, topic =>
+        Assert.Equal("mock-study-v1", result.Model);
+        Assert.True(result.InputTokens > 0);
+        Assert.True(result.OutputTokens > 0);
+        Assert.InRange(result.Data.Count, 1, 20);
+        Assert.Empty(result.Data[0].PrerequisiteIndices);
+        Assert.All(result.Data, concept =>
         {
-            Assert.False(string.IsNullOrWhiteSpace(topic.Title));
-            Assert.False(string.IsNullOrWhiteSpace(topic.Summary));
-            Assert.True(topic.Title.Length <= StudyTopic.MaxTitleLength);
-            Assert.True(topic.Summary.Length <= StudyTopic.MaxSummaryLength);
+            Assert.False(string.IsNullOrWhiteSpace(concept.Title));
+            Assert.False(string.IsNullOrWhiteSpace(concept.Description));
+            Assert.True(concept.Title.Length <= StudyConcept.MaxTitleLength);
+            Assert.True(concept.Description.Length <= StudyConcept.MaxDescriptionLength);
+            Assert.InRange(concept.EstimatedMinutes, StudyConcept.MinEstimatedMinutes, StudyConcept.MaxEstimatedMinutes);
         });
     }
 
     [Fact]
-    public async Task GenerateQuizAsync_ReturnsValidFourOptionQuestions()
+    public async Task GenerateLessonAndGroundedQuiz_ReturnValidStructuredDrafts()
     {
-        var questions = await _provider.GenerateQuizAsync(
+        var lessonResult = await _provider.GenerateLessonAsync(
             "Spaced Repetition",
-            "SM-2 schedules reviews using ease factor and repetitions.",
-            3);
+            "Retain key concepts",
+            "SM-2 Scheduling",
+            "SM-2 schedules reviews using ease factor and repetitions.");
 
-        Assert.Equal(3, questions.Count);
-        Assert.All(questions, question =>
+        Assert.False(string.IsNullOrWhiteSpace(lessonResult.Data.Explanation));
+        Assert.False(string.IsNullOrWhiteSpace(lessonResult.Data.Example));
+        Assert.False(string.IsNullOrWhiteSpace(lessonResult.Data.Summary));
+        Assert.InRange(lessonResult.Data.CommonMistakes.Count, ConceptLesson.MinCommonMistakesCount, ConceptLesson.MaxCommonMistakesCount);
+
+        var lessonEntity = new ConceptLesson
         {
-            Assert.False(string.IsNullOrWhiteSpace(question.Question));
+            Explanation = lessonResult.Data.Explanation,
+            Example = lessonResult.Data.Example,
+            CommonMistakes = lessonResult.Data.CommonMistakes.ToList(),
+            Summary = lessonResult.Data.Summary
+        };
+
+        var quizResult = await _provider.GenerateGroundedQuizAsync("SM-2 Scheduling", lessonEntity, 3, []);
+        Assert.Equal(3, quizResult.Data.Count);
+        Assert.All(quizResult.Data, question =>
+        {
+            Assert.False(string.IsNullOrWhiteSpace(question.QuestionText));
             Assert.Equal(4, question.Options.Count);
             Assert.All(question.Options, option => Assert.False(string.IsNullOrWhiteSpace(option)));
             Assert.InRange(question.CorrectOptionIndex, 0, 3);

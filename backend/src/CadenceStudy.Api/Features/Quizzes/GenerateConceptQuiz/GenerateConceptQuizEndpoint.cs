@@ -53,7 +53,6 @@ public sealed class GenerateConceptQuizHandler(
     public const int MaxQuestionCount = 5;
     public const int DefaultQuestionCount = 3;
     private const int EstimatedInputTokens = 550;
-    private const int EstimatedOutputTokensPerQuestion = 260;
 
     public async Task<GenerateQuizResult> HandleAsync(
         User user,
@@ -112,7 +111,7 @@ public sealed class GenerateConceptQuizHandler(
             user,
             AiOperationType.GenerateQuiz,
             EstimatedInputTokens,
-            EstimatedOutputTokensPerQuestion * questionCount,
+            aiQuotaService.GetEstimatedOutputTokens(AiOperationType.GenerateQuiz),
             ct);
 
         if (reservation.Status == AiReservationStatus.Paused)

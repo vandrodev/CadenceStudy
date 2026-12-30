@@ -4,12 +4,14 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using CadenceStudy.Api.Domain.Entities;
 using CadenceStudy.Api.Domain.Providers;
+using Microsoft.Extensions.Options;
 
 namespace CadenceStudy.Api.Infrastructure.Ai;
 
 public sealed class OpenAiCompatibleStudyProvider(
     IHttpClientFactory httpClientFactory,
-    AiRequestContext requestContext) : IAiStudyProvider
+    AiRequestContext requestContext,
+    IOptions<AiProviderOptions> options) : IAiStudyProvider
 {
     public const string HttpClientName = "OpenAiCompatible";
 
@@ -18,44 +20,34 @@ public sealed class OpenAiCompatibleStudyProvider(
         PropertyNameCaseInsensitive = true
     };
 
-    public async Task<IReadOnlyList<GeneratedTopic>> GenerateTopicsAsync(
-        string subjectPrompt,
-        DateOnly targetDeadline,
-        int maxTopics,
+    public async Task<AiGenerationResult<IReadOnlyList<GeneratedConceptDraft>>> GeneratePlanAsync(
+        string subject,
+        string goal,
+        int dailyMinutes,
         CancellationToken ct = default)
     {
-        var count = Math.Clamp(maxTopics, 1, 20);
         var systemPrompt =
-            "You are an expert study curriculum designer. Respond ONLY with a valid JSON object matching this exact schema: " +
-            "{\"topics\":[{\"title\":\"string\",\"summary\":\"string\"}]}. Do not include markdown fences or any extra text.";
+            "You are an expert study curriculum designer. Write all concept titles and descriptions in the SAME language as the learner's subject and goal. " +
+            "Respond ONLY with a valid JSON object matching this exact schema: " +
+            "{\"concepts\":[{\"title\":\"string\",\"description\":\"string\",\"estimatedMinutes\":15,\"prerequisiteIndices\":[0]}]}. " +
+            "Include between 1 and 20 ordered concepts forming an acyclic DAG where every prerequisiteIndex is a 0-based index strictly less than the current concept's index. " +
+            "Each estimatedMinutes must be an integer between 5 and 60. Do not include markdown fences or extra text.";
 
         var userPrompt =
-            $"Create up to {count} ordered study topics to master the following subject by {targetDeadline:yyyy-MM-dd}: {subjectPrompt}. " +
-            "Each title must be concise (max 150 characters) and each summary clear and actionable (max 1000 characters).";
+            $"Subject: {subject}\nGoal: {goal}\nDaily study minutes: {dailyMinutes}\n" +
+            "Create a prerequisite-ordered study plan with concise titles (max 150 chars) and actionable descriptions (max 500 chars).";
 
-        var rawContent = await SendChatCompletionAsync(systemPrompt, userPrompt, ct);
-        return ParseTopics(rawContent, count);
-    }
-
-    public async Task<IReadOnlyList<QuizQuestion>> GenerateQuizAsync(
-        string topicTitle,
-        string topicSummary,
-        int questionCount,
-        CancellationToken ct = default)
-    {
-        var count = Math.Clamp(questionCount, 1, 10);
-        var systemPrompt =
-            "You are an expert quiz author. Respond ONLY with a valid JSON object matching this exact schema: " +
-            "{\"questions\":[{\"question\":\"string\",\"options\":[\"string\",\"string\",\"string\",\"string\"],\"correctOptionIndex\":0,\"explanation\":\"string\"}]}. " +
-            "Every question must have exactly 4 options and correctOptionIndex between 0 and 3. Do not include markdown fences or any extra text.";
-
-        var userPrompt =
-            $"Generate {count} multiple-choice quiz question(s) to test active recall of the following topic.\n" +
-            $"Title: {topicTitle}\n" +
-            $"Summary: {topicSummary}";
-
-        var rawContent = await SendChatCompletionAsync(systemPrompt, userPrompt, ct);
-        return ParseQuizQuestions(rawContent, count);
+        var completion = await SendChatCompletionWithUsageAsync(
+            systemPrompt,
+            userPrompt,
+            Math.Max(1, options.Value.MaxOutputTokensPlan),
+            ct);
+        var concepts = ParsePlanConcepts(completion.Content);
+        return new AiGenerationResult<IReadOnlyList<GeneratedConceptDraft>>(
+            concepts,
+            completion.InputTokens,
+            completion.OutputTokens,
+            completion.Model);
     }
 
     public async Task<AiGenerationResult<GeneratedLessonDraft>> GenerateLessonAsync(
@@ -75,7 +67,11 @@ public sealed class OpenAiCompatibleStudyProvider(
             $"Subject: {subject}\nGoal: {goal}\nConcept: {conceptTitle}\nDescription: {conceptDescription}\n" +
             "Generate a structured plain-text lesson covering Explanation, Example, CommonMistakes, and Summary.";
 
-        var completion = await SendChatCompletionWithUsageAsync(systemPrompt, userPrompt, ct);
+        var completion = await SendChatCompletionWithUsageAsync(
+            systemPrompt,
+            userPrompt,
+            Math.Max(1, options.Value.MaxOutputTokensLesson),
+            ct);
         var draft = ParseLesson(completion.Content);
         return new AiGenerationResult<GeneratedLessonDraft>(
             draft,
@@ -107,7 +103,11 @@ public sealed class OpenAiCompatibleStudyProvider(
             $"Summary:\n{lesson.Summary}\n\n" +
             $"Avoid repeating questions whose normalized text matches these hashes count={excludedQuestionHashes.Count}.";
 
-        var completion = await SendChatCompletionWithUsageAsync(systemPrompt, userPrompt, ct);
+        var completion = await SendChatCompletionWithUsageAsync(
+            systemPrompt,
+            userPrompt,
+            Math.Max(1, options.Value.MaxOutputTokensQuiz),
+            ct);
         var drafts = ParseGroundedQuizQuestions(completion.Content, count);
         return new AiGenerationResult<IReadOnlyList<GeneratedQuizQuestionDraft>>(
             drafts,
@@ -140,24 +140,16 @@ public sealed class OpenAiCompatibleStudyProvider(
         return withoutOpeningFence.Trim();
     }
 
-    private async Task<string> SendChatCompletionAsync(
-        string systemPrompt,
-        string userPrompt,
-        CancellationToken ct)
-    {
-        var result = await SendChatCompletionWithUsageAsync(systemPrompt, userPrompt, ct);
-        return result.Content;
-    }
-
     private async Task<ChatCompletionResult> SendChatCompletionWithUsageAsync(
         string systemPrompt,
         string userPrompt,
+        int maxTokens,
         CancellationToken ct)
     {
         var settings = requestContext.Resolve();
         if (!settings.HasApiKey)
         {
-            throw new InvalidOperationException("Cannot call OpenAI-compatible provider without an API key.");
+            throw new AiProviderNotConfiguredException("Cannot call OpenAI-compatible provider without an API key.");
         }
 
         var endpoint = $"{settings.BaseUrl.TrimEnd('/')}/chat/completions";
@@ -172,6 +164,7 @@ public sealed class OpenAiCompatibleStudyProvider(
                 new ChatMessage("user", userPrompt)
             ],
             Temperature: 0.3,
+            MaxTokens: Math.Max(1, maxTokens),
             ResponseFormat: new ResponseFormat("json_object")));
 
         var client = httpClientFactory.CreateClient(HttpClientName);
@@ -199,86 +192,52 @@ public sealed class OpenAiCompatibleStudyProvider(
         return new ChatCompletionResult(content, inputTokens, outputTokens, model);
     }
 
-    private static IReadOnlyList<GeneratedTopic> ParseTopics(string rawContent, int maxTopics)
+    private static IReadOnlyList<GeneratedConceptDraft> ParsePlanConcepts(string rawContent)
     {
         var cleaned = StripMarkdownCodeFences(rawContent);
 
-        List<TopicDto>? items = null;
+        List<PlanConceptDto>? items;
         if (cleaned.StartsWith('['))
         {
-            items = JsonSerializer.Deserialize<List<TopicDto>>(cleaned, JsonOptions);
+            items = JsonSerializer.Deserialize<List<PlanConceptDto>>(cleaned, JsonOptions);
         }
         else
         {
-            var envelope = JsonSerializer.Deserialize<TopicsEnvelope>(cleaned, JsonOptions);
-            items = envelope?.Topics;
+            var envelope = JsonSerializer.Deserialize<PlanConceptsEnvelope>(cleaned, JsonOptions);
+            items = envelope?.Concepts;
         }
 
         if (items is null || items.Count == 0)
         {
-            throw new InvalidOperationException("AI provider returned no study topics.");
+            throw new InvalidOperationException("AI provider returned no study concepts.");
         }
 
-        var topics = items
-            .Where(t => !string.IsNullOrWhiteSpace(t.Title) && !string.IsNullOrWhiteSpace(t.Summary))
-            .Take(maxTopics)
-            .Select(t => new GeneratedTopic(t.Title!.Trim(), t.Summary!.Trim()))
-            .ToList();
-
-        if (topics.Count == 0)
+        if (items.Count > Domain.Learning.PrerequisiteGraphValidator.MaxConceptsPerPlan)
         {
-            throw new InvalidOperationException("AI provider returned only empty study topics.");
+            throw new InvalidOperationException(
+                $"AI provider returned more than {Domain.Learning.PrerequisiteGraphValidator.MaxConceptsPerPlan} study concepts.");
         }
 
-        return topics;
-    }
-
-    private static IReadOnlyList<QuizQuestion> ParseQuizQuestions(string rawContent, int questionCount)
-    {
-        var cleaned = StripMarkdownCodeFences(rawContent);
-
-        List<QuizQuestionDto>? items = null;
-        if (cleaned.StartsWith('['))
+        var concepts = new List<GeneratedConceptDraft>(items.Count);
+        foreach (var item in items)
         {
-            items = JsonSerializer.Deserialize<List<QuizQuestionDto>>(cleaned, JsonOptions);
-        }
-        else
-        {
-            var envelope = JsonSerializer.Deserialize<QuizEnvelope>(cleaned, JsonOptions);
-            items = envelope?.Questions;
-        }
-
-        if (items is null || items.Count == 0)
-        {
-            throw new InvalidOperationException("AI provider returned no quiz questions.");
-        }
-
-        var questions = new List<QuizQuestion>();
-        foreach (var item in items.Take(questionCount))
-        {
-            if (string.IsNullOrWhiteSpace(item.Question))
+            if (string.IsNullOrWhiteSpace(item.Title) || string.IsNullOrWhiteSpace(item.Description))
             {
-                throw new InvalidOperationException("AI provider returned a quiz question without question text.");
+                throw new InvalidOperationException("AI provider returned a concept with empty title or description.");
             }
 
-            if (item.Options is null || item.Options.Count != 4 || item.Options.Any(string.IsNullOrWhiteSpace))
-            {
-                throw new InvalidOperationException("AI provider returned a quiz question without exactly 4 valid options.");
-            }
+            var estimatedMinutes = item.EstimatedMinutes.HasValue
+                ? Math.Clamp(item.EstimatedMinutes.Value, StudyConcept.MinEstimatedMinutes, StudyConcept.MaxEstimatedMinutes)
+                : StudyConcept.DefaultEstimatedMinutes;
 
-            if (item.CorrectOptionIndex is < 0 or > 3)
-            {
-                throw new InvalidOperationException("AI provider returned a quiz question with an invalid correctOptionIndex.");
-            }
-
-            questions.Add(new QuizQuestion(
-                item.Question.Trim(),
-                item.Options.Select(o => o.Trim()).ToList(),
-                item.CorrectOptionIndex,
-                item.Explanation?.Trim() ?? string.Empty));
+            concepts.Add(new GeneratedConceptDraft(
+                Title: item.Title.Trim(),
+                Description: item.Description.Trim(),
+                EstimatedMinutes: estimatedMinutes,
+                PrerequisiteIndices: item.PrerequisiteIndices ?? []));
         }
 
-        return questions;
+        return concepts;
     }
 
     private static GeneratedLessonDraft ParseLesson(string rawContent)
@@ -369,6 +328,7 @@ public sealed class OpenAiCompatibleStudyProvider(
         [property: JsonPropertyName("model")] string Model,
         [property: JsonPropertyName("messages")] IReadOnlyList<ChatMessage> Messages,
         [property: JsonPropertyName("temperature")] double Temperature,
+        [property: JsonPropertyName("max_tokens")] int MaxTokens,
         [property: JsonPropertyName("response_format")] ResponseFormat ResponseFormat);
 
     private sealed record ChatMessage(
@@ -385,15 +345,12 @@ public sealed class OpenAiCompatibleStudyProvider(
     private sealed record ChoiceDto(MessageDto? Message);
     private sealed record MessageDto(string? Content);
 
-    private sealed record TopicsEnvelope(List<TopicDto>? Topics);
-    private sealed record TopicDto(string? Title, string? Summary);
-
-    private sealed record QuizEnvelope(List<QuizQuestionDto>? Questions);
-    private sealed record QuizQuestionDto(
-        string? Question,
-        List<string>? Options,
-        int CorrectOptionIndex,
-        string? Explanation);
+    private sealed record PlanConceptsEnvelope(List<PlanConceptDto>? Concepts);
+    private sealed record PlanConceptDto(
+        string? Title,
+        string? Description,
+        int? EstimatedMinutes,
+        List<int>? PrerequisiteIndices);
 
     private sealed record LessonDto(
         string? Explanation,

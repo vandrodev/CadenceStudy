@@ -1,4 +1,6 @@
+using System.Net;
 using CadenceStudy.Api.Domain.Entities;
+using CadenceStudy.Api.Features.Auth.DevAuth;
 using Microsoft.EntityFrameworkCore;
 
 namespace CadenceStudy.Api.Infrastructure.Persistence;
@@ -20,6 +22,14 @@ public static class DevelopmentDataSeeder
     private const string SampleLearnerEmail = "maria.learner@example.com";
     private const string SampleLearnerDisplayName = "Maria Silva";
     private const string PendingInviteEmail = "new.learner@example.com";
+
+    public static bool ShouldSeedOnGoogleAdminLogin(
+        bool isDevelopment,
+        bool devLoginConfigured,
+        IPAddress? remoteIp,
+        UserRole role) =>
+        role == UserRole.Admin &&
+        DevAuthEndpoints.IsDevLoginEnabledForRequest(isDevelopment, devLoginConfigured, remoteIp);
 
     public static async Task<User> EnsureDevAdminAndSeedAsync(
         AppDbContext dbContext,
@@ -142,10 +152,7 @@ public static class DevelopmentDataSeeder
                     Goal = "Understand consensus, consistency trade-offs, and reliable message delivery.",
                     DailyMinutes = 30,
                     CreatedAt = now.AddDays(-7),
-                    UpdatedAt = now.AddDays(-1),
-                    SubjectPrompt = "Distributed Systems",
-                    TargetDeadline = today.AddDays(30),
-                    DailyReviewCap = 10
+                    UpdatedAt = now.AddDays(-1)
                 },
                 new StudyPlan
                 {
@@ -156,10 +163,7 @@ public static class DevelopmentDataSeeder
                     Goal = "Master reusable generic functions, constraints, and conditional types.",
                     DailyMinutes = 20,
                     CreatedAt = now.AddDays(-3),
-                    UpdatedAt = now.AddDays(-1),
-                    SubjectPrompt = "TypeScript Generics",
-                    TargetDeadline = today.AddDays(21),
-                    DailyReviewCap = 10
+                    UpdatedAt = now.AddDays(-1)
                 });
 
             var capId = Guid.NewGuid();

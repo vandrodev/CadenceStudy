@@ -9,6 +9,7 @@ public sealed class AiProviderOptions
     public string BaseUrl { get; set; } = DefaultBaseUrl;
     public string Model { get; set; } = DefaultModel;
     public string ApiKey { get; set; } = string.Empty;
+    public bool UseMockInDevelopment { get; set; }
 
     public int MaxOutputTokensPlan { get; set; } = 1500;
     public int MaxOutputTokensLesson { get; set; } = 2500;
@@ -16,6 +17,9 @@ public sealed class AiProviderOptions
 
     public decimal InputCostPerMillionTokensUsd { get; set; }
     public decimal OutputCostPerMillionTokensUsd { get; set; }
+
+    public bool IsPricingConfigured =>
+        InputCostPerMillionTokensUsd > 0m || OutputCostPerMillionTokensUsd > 0m;
 
     public decimal EstimateCostUsd(int inputTokens, int outputTokens)
     {

@@ -1,6 +1,8 @@
 using CadenceStudy.Api.Domain.Entities;
+using CadenceStudy.Api.Infrastructure.Ai;
 using CadenceStudy.Api.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace CadenceStudy.Api.Features.Admin.GetUsageSummary;
 
@@ -15,9 +17,15 @@ public sealed record AdminUsageSummaryResponse(
     long OutputTokensToday,
     decimal EstimatedSpendTodayUsd,
     decimal GlobalDailySpendCapUsd,
-    decimal RemainingDailySpendCapUsd);
+    decimal RemainingDailySpendCapUsd,
+    bool IsTokenPricingConfigured = true,
+    bool IsSpendCapEffective = true,
+    string SpendCapStatus = "active");
 
-public sealed class GetUsageSummaryHandler(AppDbContext dbContext, TimeProvider timeProvider)
+public sealed class GetUsageSummaryHandler(
+    AppDbContext dbContext,
+    TimeProvider timeProvider,
+    IOptions<AiProviderOptions> aiProviderOptions)
 {
     public async Task<AdminUsageSummaryResponse> HandleAsync(CancellationToken cancellationToken)
     {
@@ -52,6 +60,16 @@ public sealed class GetUsageSummaryHandler(AppDbContext dbContext, TimeProvider 
         var spendUsd = todayLogs.Sum(l => l.EstimatedCostUsd);
         var remaining = Math.Max(0m, settings.GlobalDailySpendCapUsd - spendUsd);
 
+        var isTokenPricingConfigured = aiProviderOptions.Value.IsPricingConfigured;
+        var isSpendCapEffective = isTokenPricingConfigured && settings.GlobalDailySpendCapUsd > 0m;
+        var spendCapStatus = !isTokenPricingConfigured
+            ? "unconfigured_pricing"
+            : settings.GlobalDailySpendCapUsd <= 0m
+                ? "zero_cap"
+                : spendUsd >= settings.GlobalDailySpendCapUsd
+                    ? "reached"
+                    : "active";
+
         return new AdminUsageSummaryResponse(
             today,
             settings.IsAiGenerationPaused,
@@ -63,7 +81,10 @@ public sealed class GetUsageSummaryHandler(AppDbContext dbContext, TimeProvider 
             outputTokens,
             spendUsd,
             settings.GlobalDailySpendCapUsd,
-            remaining);
+            remaining,
+            isTokenPricingConfigured,
+            isSpendCapEffective,
+            spendCapStatus);
     }
 }
 

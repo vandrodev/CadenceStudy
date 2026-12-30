@@ -1,29 +1,29 @@
 using CadenceStudy.Api.Domain.Entities;
 using CadenceStudy.Api.Domain.Providers;
+using Microsoft.Extensions.Options;
 
 namespace CadenceStudy.Api.Infrastructure.Ai;
 
 public sealed class RoutingAiStudyProvider(
     AiRequestContext requestContext,
+    IOptions<AiProviderOptions> options,
+    IHostEnvironment environment,
     OpenAiCompatibleStudyProvider openAiProvider,
     MockAiStudyProvider mockProvider) : IAiStudyProvider
 {
-    public Task<IReadOnlyList<GeneratedTopic>> GenerateTopicsAsync(
-        string subjectPrompt,
-        DateOnly targetDeadline,
-        int maxTopics,
-        CancellationToken ct = default)
-    {
-        return ResolveProvider().GenerateTopicsAsync(subjectPrompt, targetDeadline, maxTopics, ct);
-    }
+    public static bool CanUseMockProvider(
+        bool isDevelopment,
+        bool useMockInDevelopment,
+        bool hasApiKey) =>
+        !hasApiKey && isDevelopment && useMockInDevelopment;
 
-    public Task<IReadOnlyList<QuizQuestion>> GenerateQuizAsync(
-        string topicTitle,
-        string topicSummary,
-        int questionCount,
+    public Task<AiGenerationResult<IReadOnlyList<GeneratedConceptDraft>>> GeneratePlanAsync(
+        string subject,
+        string goal,
+        int dailyMinutes,
         CancellationToken ct = default)
     {
-        return ResolveProvider().GenerateQuizAsync(topicTitle, topicSummary, questionCount, ct);
+        return ResolveProvider().GeneratePlanAsync(subject, goal, dailyMinutes, ct);
     }
 
     public Task<AiGenerationResult<GeneratedLessonDraft>> GenerateLessonAsync(
@@ -48,8 +48,17 @@ public sealed class RoutingAiStudyProvider(
 
     private IAiStudyProvider ResolveProvider()
     {
-        return requestContext.Resolve().HasApiKey
-            ? openAiProvider
-            : mockProvider;
+        if (requestContext.Resolve().HasApiKey)
+        {
+            return openAiProvider;
+        }
+
+        if (CanUseMockProvider(environment.IsDevelopment(), options.Value.UseMockInDevelopment, hasApiKey: false))
+        {
+            return mockProvider;
+        }
+
+        throw new AiProviderNotConfiguredException(
+            "AI generation is unavailable because no server AI provider API key is configured.");
     }
 }

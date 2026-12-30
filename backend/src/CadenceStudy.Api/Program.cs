@@ -19,9 +19,6 @@ using CadenceStudy.Api.Features.Lessons.GetConceptLesson;
 using CadenceStudy.Api.Features.Quizzes.CompleteQuizSession;
 using CadenceStudy.Api.Features.Quizzes.GenerateConceptQuiz;
 using CadenceStudy.Api.Features.Quizzes.SubmitQuizAnswer;
-using CadenceStudy.Api.Features.Reviews.GenerateTopicQuiz;
-using CadenceStudy.Api.Features.Reviews.GetDailyQueue;
-using CadenceStudy.Api.Features.Reviews.SubmitReview;
 using CadenceStudy.Api.Features.StudyPlans.CreateStudyPlan;
 using CadenceStudy.Api.Features.StudyPlans.DeleteStudyPlan;
 using CadenceStudy.Api.Features.StudyPlans.GetStudyPlan;
@@ -55,6 +52,7 @@ builder.WebHost.ConfigureKestrel(options =>
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<AiProviderExceptionHandler>();
 builder.Services.AddOpenApi();
 
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
@@ -164,7 +162,11 @@ if (!string.IsNullOrWhiteSpace(authOptions.Google.ClientId) &&
                     return;
                 }
 
-                if (isDevLoginEnabled && result.User.Role == UserRole.Admin)
+                if (DevelopmentDataSeeder.ShouldSeedOnGoogleAdminLogin(
+                        isDevelopment,
+                        authOptions.DevLoginEnabled,
+                        context.HttpContext.Connection.RemoteIpAddress,
+                        result.User.Role))
                 {
                     var dbContext = context.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
                     await DevelopmentDataSeeder.EnsureSampleDataAsync(
@@ -235,9 +237,6 @@ builder.Services.AddScoped<GenerateConceptLessonHandler>();
 builder.Services.AddScoped<GenerateConceptQuizHandler>();
 builder.Services.AddScoped<SubmitQuizAnswerHandler>();
 builder.Services.AddScoped<CompleteQuizSessionHandler>();
-builder.Services.AddScoped<GetDailyQueueHandler>();
-builder.Services.AddScoped<GenerateTopicQuizHandler>();
-builder.Services.AddScoped<SubmitReviewHandler>();
 builder.Services.AddScoped<ListUsersHandler>();
 builder.Services.AddScoped<SetUserBlockStatusHandler>();
 builder.Services.AddScoped<UpdateUserLimitsHandler>();
@@ -328,8 +327,5 @@ app.MapGenerateConceptLesson();
 app.MapGenerateConceptQuiz();
 app.MapSubmitQuizAnswer();
 app.MapCompleteQuizSession();
-app.MapGetDailyQueue();
-app.MapGenerateTopicQuiz();
-app.MapSubmitReview();
 
 app.Run();

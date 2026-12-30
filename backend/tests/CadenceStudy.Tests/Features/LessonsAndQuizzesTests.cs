@@ -331,11 +331,8 @@ public sealed class LessonsAndQuizzesTests : IDisposable
         private readonly MockAiStudyProvider _inner = new();
         public int LessonCalls { get; private set; }
 
-        public Task<IReadOnlyList<GeneratedTopic>> GenerateTopicsAsync(string subjectPrompt, DateOnly targetDeadline, int maxTopics, CancellationToken ct = default) =>
-            _inner.GenerateTopicsAsync(subjectPrompt, targetDeadline, maxTopics, ct);
-
-        public Task<IReadOnlyList<QuizQuestion>> GenerateQuizAsync(string topicTitle, string topicSummary, int questionCount, CancellationToken ct = default) =>
-            _inner.GenerateQuizAsync(topicTitle, topicSummary, questionCount, ct);
+        public Task<AiGenerationResult<IReadOnlyList<GeneratedConceptDraft>>> GeneratePlanAsync(string subject, string goal, int dailyMinutes, CancellationToken ct = default) =>
+            _inner.GeneratePlanAsync(subject, goal, dailyMinutes, ct);
 
         public async Task<AiGenerationResult<GeneratedLessonDraft>> GenerateLessonAsync(string subject, string goal, string conceptTitle, string conceptDescription, CancellationToken ct = default)
         {
@@ -358,11 +355,8 @@ public sealed class LessonsAndQuizzesTests : IDisposable
     {
         private readonly MockAiStudyProvider _inner = new();
 
-        public Task<IReadOnlyList<GeneratedTopic>> GenerateTopicsAsync(string subjectPrompt, DateOnly targetDeadline, int maxTopics, CancellationToken ct = default) =>
-            _inner.GenerateTopicsAsync(subjectPrompt, targetDeadline, maxTopics, ct);
-
-        public Task<IReadOnlyList<QuizQuestion>> GenerateQuizAsync(string topicTitle, string topicSummary, int questionCount, CancellationToken ct = default) =>
-            _inner.GenerateQuizAsync(topicTitle, topicSummary, questionCount, ct);
+        public Task<AiGenerationResult<IReadOnlyList<GeneratedConceptDraft>>> GeneratePlanAsync(string subject, string goal, int dailyMinutes, CancellationToken ct = default) =>
+            _inner.GeneratePlanAsync(subject, goal, dailyMinutes, ct);
 
         public Task<AiGenerationResult<GeneratedLessonDraft>> GenerateLessonAsync(string subject, string goal, string conceptTitle, string conceptDescription, CancellationToken ct = default) =>
             _inner.GenerateLessonAsync(subject, goal, conceptTitle, conceptDescription, ct);

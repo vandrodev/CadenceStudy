@@ -39,6 +39,14 @@ public sealed class AiQuotaService(
     public static readonly TimeSpan StaleReservationTtl = TimeSpan.FromMinutes(2);
     private const int ConcurrencyRetryAfterSeconds = 5;
 
+    public int GetEstimatedOutputTokens(AiOperationType operation) => operation switch
+    {
+        AiOperationType.GeneratePlan => Math.Max(1, aiProviderOptions.Value.MaxOutputTokensPlan),
+        AiOperationType.GenerateLesson => Math.Max(1, aiProviderOptions.Value.MaxOutputTokensLesson),
+        AiOperationType.GenerateQuiz => Math.Max(1, aiProviderOptions.Value.MaxOutputTokensQuiz),
+        _ => Math.Max(1, aiProviderOptions.Value.MaxOutputTokensQuiz)
+    };
+
     public async Task<AiReservationResult> TryReserveAsync(
         User user,
         AiOperationType operation,
